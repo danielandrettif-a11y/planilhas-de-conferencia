@@ -176,6 +176,11 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean,li
   const cel=(k:CampoReceita)=>m[k]===undefined?undefined:r[m[k]!];
   const d=cel("debito"),c=cel("credito"),v=cel("valor");
   if(r.every(vazio))continue;
+  // Resumos fiscais podem ocupar a coluna de débito e apresentar valores na coluna de data.
+  if(typeof r[0]==="string"&&!conta(d)&&!conta(c)&&vazio(v)&&vazio(cel("doc"))&&
+   /^(BASEDECALCULO|BASEDECALC|BASEP(?:ARA)?|TOTAL|SUBTOTAL)/.test(normal(r[0])))continue;
+  if(!conta(d)&&!conta(c)&&vazio(v)&&vazio(cel("doc"))&&typeof cel("data")==="string"&&
+   /^.+,\s*\d{1,2}\s+de\s+\p{L}+/iu.test(texto(cel("data"))))continue;
   // Resumo fiscal fora da tabela: rótulo textual na primeira coluna e valores auxiliares, sem contas, NF, data válida ou valor de lançamento.
   if(vazio(d)&&vazio(c)&&vazio(v)&&vazio(cel("doc"))&&typeof r[0]==="string"){
    const rotulo=normal(r[0]);
