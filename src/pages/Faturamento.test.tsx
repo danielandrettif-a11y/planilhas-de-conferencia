@@ -6,51 +6,39 @@ import * as XLSX from "xlsx";
 import Faturamento from "./Faturamento";
 import type { Linha } from "@/lib/faturamento";
 
-function arquivoDeTeste(abas: Record<string, Linha[]>) {
+const movimento: Linha[] = [
+  ["PLANILHA DE MOVIMENTO"],
+  ["EMPRESA FICTÍCIA"],
+  ["CAIXA MÊS DE OUTUBRO"],
+  ["DÉB.", "CRÉD.", "VALOR", "DIA"],
+  [28, 1715, 990, "01/10/2026", "MOVIMENTO FICTÍCIO"],
+];
+const mapa: Linha[] = [
+  ["EMPRESA FICTÍCIA"],
+  ["CONVÊNIOS", "", "", "IRF", "PIS", "COFINS", "IRPJ", "CSLL", "ISS/TX", "TAXAS", "LIQ.REC"],
+  ["CONVÊNIO FICTÍCIO", "00123", 100, 0, 0, 0, 0, 0, 5, 0, 95, "01/10/2026", 900],
+  ["TOTAL", null, 100, 0, 0, 0, 0, 0, 5, 0, 95],
+];
+
+function anexar(abas: Record<string, Linha[]>) {
   const livro = XLSX.utils.book_new();
   for (const [nome, linhas] of Object.entries(abas)) {
     XLSX.utils.book_append_sheet(livro, XLSX.utils.aoa_to_sheet(linhas), nome);
   }
-  return new NodeFile([XLSX.write(livro, { type: "buffer", bookType: "xlsx" })], "faturamento.xlsx");
-}
-
-function iniciar(empresa: string, arquivo: NodeFile) {
+  const arquivo = new NodeFile([XLSX.write(livro, { type: "buffer", bookType: "xlsx" })], "faturamento.xlsx");
   render(<Faturamento />);
   const campo = screen.getByLabelText(/planilha de faturamento/i);
-  expect(campo).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Empresa"), { target: { value: empresa } });
-  fireEvent.change(screen.getByLabelText(/competência/i), { target: { value: "132026" } });
-  expect(campo).toBeDisabled();
-  fireEvent.change(screen.getByLabelText(/competência/i), { target: { value: "092026" } });
   expect(campo).toBeEnabled();
   fireEvent.change(campo, { target: { files: [arquivo] } });
-  fireEvent.click(screen.getByRole("button", { name: "Analisar faturamento" }));
 }
 
-it("isola a empresa, exige revisão das datas e gera o Excel com as retenções", async () => {
-  iniciar("Empresa A", arquivoDeTeste({
-    "RECEITA Empresa B": [["Planilha de outra empresa sem estrutura reconhecível"]],
-    "MAPA Empresa B": [["Relatório que geraria erro"]],
-    "MAPA Empresa A": [
-      [],
-      ["Data de emissão", "Nº da NF", "Fornecedor", "Valor bruto", "ISS retido", "Valor líquido", "INSS retido"],
-      ["2026-08-31", "00123", "Fornecedor Fictício", 100, 5, 92, 3],
-      ["2026-07-30", "00124", "Outro Fornecedor", 60, 0, 60, 0],
-    ],
-  }));
+it("ignora a primeira aba de movimento e converte automaticamente o mapa com NF e data sem título", async () => {
+  anexar({ "RECEITA ANO 2026": movimento, "MAPA OUTUBRO": mapa });
 
-  expect(await screen.findByText("Datas fora da competência (2)")).toBeInTheDocument();
-  expect(screen.getByText("MAPA Empresa A, linha 3")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Baixar importação" })).toBeNull();
-  const aplicar = screen.getByRole("button", { name: "Aplicar revisão das datas" });
-  expect(aplicar).toBeDisabled();
-  const [primeira, segunda] = screen.getAllByLabelText("Decisão");
-  fireEvent.change(primeira, { target: { value: "corrigir" } });
-  fireEvent.change(segunda, { target: { value: "excluir" } });
-  fireEvent.change(screen.getByLabelText("Data corrigida"), { target: { value: "2026-08-31" } });
-  expect(aplicar).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Data corrigida"), { target: { value: "2026-09-02" } });
-  fireEvent.click(aplicar);
+  expect(await screen.findByText("Abas ignoradas")).toBeInTheDocument();
+  expect(screen.getByText("RECEITA ANO 2026")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "MAPA OUTUBRO" })).toBeInTheDocument();
+  expect(screen.queryByLabelText(/competência|primeira linha de dados/i)).toBeNull();
 
   const createObjectURL = vi.fn((_blob: NodeBlob) => "blob:faturamento");
   let nomeBaixado = "";
@@ -61,8 +49,8 @@ it("isola a empresa, exige revisão das datas e gera o Excel com as retenções"
   vi.stubGlobal("Blob", NodeBlob);
   try {
     fireEvent.click(screen.getByRole("button", { name: "Baixar importação" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("3 PJ");
-    expect(nomeBaixado).toBe("Faturamento Empresa A 09-2026 - Importação.xlsx");
+    expect(await screen.findByRole("status")).toHaveTextContent("2 lançamento(s)");
+    expect(nomeBaixado).toBe("Faturamento - MAPA OUTUBRO - Importação.xlsx");
 
     const livro = new ExcelJS.Workbook();
     const bytes = Buffer.from(await createObjectURL.mock.calls[0][0].arrayBuffer());
@@ -70,12 +58,11 @@ it("isola a empresa, exige revisão das datas e gera o Excel com as retenções"
     const aba = livro.getWorksheet("Planilha1")!;
     expect((aba.getRow(1).values as ExcelJS.CellValue[]).slice(1))
       .toEqual(["DATA", "VALOR", "DEBITO", "CREDITO", "Doc", "HISTORICO"]);
-    expect(aba.rowCount).toBe(4);
-    expect([2, 3, 4].map(l => aba.getCell("B" + l).value)).toEqual([5, 3, 92]);
+    expect(aba.rowCount).toBe(3);
+    expect([aba.getCell("B2").value, aba.getCell("B3").value]).toEqual([5, 95]);
     expect(aba.getCell("E2").value).toBe("00123");
-    expect(aba.getCell("A2").value).toEqual(new Date("2026-09-02T00:00:00Z"));
-    expect(aba.getCell("A2").note).toBe("Data original: 31/08/2026");
-    expect(aba.getCell("F3").value).toMatch(/INSS RETIDO NF 00123 DO CONVÊNIO FORNECEDOR FICTÍCIO/);
+    expect(aba.getCell("A2").value).toEqual(new Date("2026-10-01T00:00:00Z"));
+    expect(aba.getCell("F2").value).toMatch(/I\.S\.S\..*CONVÊNIO FICTÍCIO/);
   } finally {
     cleanup();
     click.mockRestore();
@@ -83,23 +70,24 @@ it("isola a empresa, exige revisão das datas e gera o Excel com as retenções"
   }
 });
 
-it("sugere os campos reconhecidos e pede o destino de uma coluna monetária adicional", async () => {
-  iniciar("Empresa fictícia", arquivoDeTeste({
-    Faturamento: [
-      ["DATA", "NF", "FORNECEDOR", "VALOR LÍQUIDO", "Retenção do relatório"],
-      ["2026-09-02", "100", "Fornecedor Fictício", 90, 10],
-    ],
-  }));
-  expect(await screen.findByRole("heading", { name: "Conferir colunas" })).toBeInTheDocument();
-  expect(screen.getByLabelText(/nota fiscal/i)).toHaveValue("1");
-  const aplicar = screen.getByRole("button", { name: "Aplicar mapeamento" });
-  const confirmar = screen.getByLabelText("Conferi as colunas e o intervalo dos registros.");
-  fireEvent.click(confirmar);
-  expect(aplicar).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("INSS"), { target: { value: "4" } });
-  fireEvent.click(confirmar);
-  fireEvent.click(aplicar);
+it("avisa quando o arquivo contém apenas a planilha de movimento", async () => {
+  anexar({ "RECEITA ANO 2026": movimento });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Nenhum mapa de faturamento encontrado");
+  expect(screen.getByText("RECEITA ANO 2026")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Baixar importação" })).toBeNull();
+});
 
-  expect(await screen.findByText(/INSS RETIDO NF 100/)).toBeInTheDocument();
+it("pede apenas a escolha da aba quando há mais de um mapa de faturamento", async () => {
+  anexar({
+    "MAPA A": mapa,
+    "MAPA B": [
+      ["Data de emissão", "Nº da NF", "Fornecedor", "Valor bruto", "INSS retido", "Valor líquido"],
+      ["2026-10-02", "00200", "Fornecedor Fictício", 100, 10, 90],
+    ],
+  });
+  expect(await screen.findByText("Escolha o mapa para baixar")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Baixar importação" })).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "MAPA B" }));
+  expect(screen.getByRole("heading", { name: "MAPA B" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Baixar importação" })).toBeEnabled();
 });
