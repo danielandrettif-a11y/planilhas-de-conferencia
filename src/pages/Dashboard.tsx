@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  ArrowLeft, ArrowUpRight, CalendarDays, ClipboardCheck, FileSpreadsheet,
+  ArrowLeft, ArrowUpRight, CalendarDays, ChevronDown, ClipboardCheck, FileSpreadsheet,
   FileText, Scissors, HardHat, Home, ReceiptText, ShieldCheck, WalletCards,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -124,7 +124,7 @@ const Dashboard = () => {
             <section>
               <div className="max-w-2xl">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Área de lançamento</p>
-                <div className="mt-3 flex items-center justify-between gap-4"><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">O que vamos lançar?</h1><button type="button" aria-expanded={verMais} aria-controls="funcionalidades-adicionais" onClick={() => setVerMais(v => !v)} className="shrink-0 rounded-lg border px-3 py-2 text-sm font-medium text-primary hover:bg-primary/10">{verMais ? "Ver menos" : "Ver mais"}</button></div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-4"><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">O que vamos lançar?</h1><button type="button" aria-expanded={verMais} aria-controls="funcionalidades-adicionais" onClick={() => setVerMais(v => !v)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-base font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span>{verMais ? "Ver menos" : "Ver mais"}</span><ChevronDown className={`h-5 w-5 transition-transform ${verMais ? "rotate-180" : ""}`} aria-hidden="true" /></button></div>
                 <p className="mt-3 text-muted-foreground">Escolha uma área para acessar suas funcionalidades de lançamento.</p>
               </div>
               <div className="mt-9 grid gap-4 sm:grid-cols-2">
@@ -136,14 +136,14 @@ const Dashboard = () => {
                   </button>
                 ))}
               </div>
-              <div id="funcionalidades-adicionais" className="mt-4 grid gap-4 sm:grid-cols-2" hidden={!verMais}>
-                {modules.filter(module => module.id === "recebimentos").map(module => (
+              <div id="funcionalidades-adicionais">
+                {verMais && <div className="mt-4 grid gap-4 sm:grid-cols-2">{modules.filter(module => module.id === "recebimentos").map(module => (
                   <button key={module.id} type="button" onClick={() => setSelected(module.id)} className="group flex min-h-44 flex-col items-start rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     <span className="flex w-full items-start justify-between"><span className="rounded-xl bg-primary/10 p-3 text-primary"><module.icon className="h-5 w-5" aria-hidden="true" /></span><ArrowUpRight className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" /></span>
                     <span className="mt-5 text-lg font-semibold">{module.title}</span>
                     <span className="mt-1 text-sm text-muted-foreground">{module.description}</span>
                   </button>
-                ))}
+                ))}</div>}
               </div>
             </section>
           )}
