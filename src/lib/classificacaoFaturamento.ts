@@ -20,7 +20,7 @@ export function listarClientes(r:ResultadoFaturamento):ClienteRevisao[]{
   if(!c){c={nome:l.cliente,...sugerirCliente(l.cliente),temOutrosValores:false};mapa.set(l.cliente,c);}
   if(l.natureza!=="liquido")c.temOutrosValores=true;
  }
- return Array.from(mapa.values()).map(c=>c.temOutrosValores&&c.tipo==="PF"?{...c,tipo:"Revisar",motivo:"Nome pessoal com impostos, juros ou outros valores"}:c).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
+ return Array.from(mapa.values()).map<ClienteRevisao>(c=>c.temOutrosValores&&c.tipo==="PF"?{...c,tipo:"Revisar",motivo:"Nome pessoal com impostos, juros ou outros valores"}:c).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
 }
 export function aplicarClassificacao(r:ResultadoFaturamento,clientes:ClienteRevisao[]){
  const mapa=new Map(clientes.map(c=>[c.nome,c.tipo]));
