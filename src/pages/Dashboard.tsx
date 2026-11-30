@@ -11,24 +11,27 @@ import Ferias from "./Ferias";
 import DesacopladorPdf from "./DesacopladorPdf";
 import Faturamento from "./Faturamento";
 import Recebimentos from "./Recebimentos";
+import ConversorArquivos from "./ConversorArquivos";
 
 declare const __SITE_BUILD_TIME__: string;
 const ultimaAtualizacao = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }).format(new Date(__SITE_BUILD_TIME__));
 
 type Area = "inicio" | "conferencias" | "lancamento";
-type ModuleId = "folha" | "ferias" | "autonomo" | "faturamento" | "desacoplador" | "recebimentos";
+type ModuleId = "folha" | "ferias" | "autonomo" | "faturamento" | "desacoplador" | "recebimentos" | "conversor";
 
 const modules = [
   { id: "folha", title: "Folha de pagamento", description: "Organize os lançamentos da folha de pagamento.", icon: WalletCards },
   { id: "ferias", title: "Férias", description: "Prepare os lançamentos relacionados às férias.", icon: CalendarDays },
   { id: "autonomo", title: "Autônomo", description: "Organize os lançamentos de profissionais autônomos.", icon: HardHat },
   { id: "faturamento", title: "Faturamento", description: "Prepare os lançamentos de faturamento.", icon: ReceiptText },
+  { id: "conversor", title: "Conversor PDF e Excel", description: "Converta PDF para Excel e Excel para PDF.", icon: FileSpreadsheet },
   { id: "recebimentos", title: "Recebimentos Bancários", description: "Confira baixas, juros e descontos e gere lançamentos bancários.", icon: WalletCards },
   { id: "desacoplador", title: "Desacoplador de PDF", description: "Separe documentos de várias empresas em PDFs individuais.", icon: Scissors },
 ] as const;
 
 const Dashboard = () => {
   const [area, setArea] = useState<Area>("inicio");
+  const [verMais, setVerMais] = useState(false);
   const [selected, setSelected] = useState<ModuleId | null>(null);
   const selectedModule = modules.find((module) => module.id === selected);
 
@@ -106,7 +109,7 @@ const Dashboard = () => {
               <button type="button" onClick={() => setSelected(null)} className="mb-8 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar para Lançamento
               </button>
-              {selected === "folha" ? <FolhaPagamento /> : selected === "autonomo" ? <Autonomo /> : selected === "ferias" ? <Ferias /> : selected === "desacoplador" ? <DesacopladorPdf /> : selected === "faturamento" ? <Faturamento /> : selected === "recebimentos" ? <Recebimentos /> : <div className="rounded-3xl border border-border bg-card p-8 shadow-[var(--shadow-soft)] sm:p-12">
+              {selected === "folha" ? <FolhaPagamento /> : selected === "autonomo" ? <Autonomo /> : selected === "ferias" ? <Ferias /> : selected === "desacoplador" ? <DesacopladorPdf /> : selected === "faturamento" ? <Faturamento /> : selected === "recebimentos" ? <Recebimentos /> : selected === "conversor" ? <ConversorArquivos /> : <div className="rounded-3xl border border-border bg-card p-8 shadow-[var(--shadow-soft)] sm:p-12">
                 <div className="mb-6 inline-flex rounded-2xl bg-primary/10 p-4 text-primary"><selectedModule.icon className="h-7 w-7" aria-hidden="true" /></div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Lançamento</p>
                 <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{selectedModule.title}</h1>
@@ -121,11 +124,20 @@ const Dashboard = () => {
             <section>
               <div className="max-w-2xl">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Área de lançamento</p>
-                <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">O que vamos lançar?</h1>
+                <div className="mt-3 flex items-center justify-between gap-4"><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">O que vamos lançar?</h1><button type="button" aria-expanded={verMais} aria-controls="funcionalidades-adicionais" onClick={() => setVerMais(v => !v)} className="shrink-0 rounded-lg border px-3 py-2 text-sm font-medium text-primary hover:bg-primary/10">{verMais ? "Ver menos" : "Ver mais"}</button></div>
                 <p className="mt-3 text-muted-foreground">Escolha uma área para acessar suas funcionalidades de lançamento.</p>
               </div>
               <div className="mt-9 grid gap-4 sm:grid-cols-2">
-                {modules.map((module) => (
+                {modules.filter(module => module.id !== "recebimentos").map((module) => (
+                  <button key={module.id} type="button" onClick={() => setSelected(module.id)} className="group flex min-h-44 flex-col items-start rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span className="flex w-full items-start justify-between"><span className="rounded-xl bg-primary/10 p-3 text-primary"><module.icon className="h-5 w-5" aria-hidden="true" /></span><ArrowUpRight className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" /></span>
+                    <span className="mt-5 text-lg font-semibold">{module.title}</span>
+                    <span className="mt-1 text-sm text-muted-foreground">{module.description}</span>
+                  </button>
+                ))}
+              </div>
+              <div id="funcionalidades-adicionais" className="mt-4 grid gap-4 sm:grid-cols-2" hidden={!verMais}>
+                {modules.filter(module => module.id === "recebimentos").map(module => (
                   <button key={module.id} type="button" onClick={() => setSelected(module.id)} className="group flex min-h-44 flex-col items-start rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     <span className="flex w-full items-start justify-between"><span className="rounded-xl bg-primary/10 p-3 text-primary"><module.icon className="h-5 w-5" aria-hidden="true" /></span><ArrowUpRight className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" /></span>
                     <span className="mt-5 text-lg font-semibold">{module.title}</span>
