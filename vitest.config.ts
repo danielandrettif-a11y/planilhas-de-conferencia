@@ -4,6 +4,7 @@ import path from "path";
 
 export default defineConfig({
   plugins: [react()],
+  define: { __SITE_BUILD_TIME__: JSON.stringify("2026-01-01T12:00:00Z") },
   test: {
     environment: "jsdom",
     globals: true,
