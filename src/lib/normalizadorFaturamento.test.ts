@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {normalizarFaturamento,EstruturaDesconhecida,type MapeamentoManual} from "./normalizadorFaturamento";
+import {normalizarFaturamento,identificarReceitasFaturamento,EstruturaDesconhecida,type MapeamentoManual} from "./normalizadorFaturamento";
 import {converterGrupoFaturamento,type Linha} from "./faturamento";
 import {exportarPerfil,lerPerfil} from "./perfisFaturamento";
 const mapa:Linha[]=[["CONVENIOS","NF","DATA CREDITO","BRUTO","IRF","PIS","LIQ.REC"],["CLIENTE FICTICIO",1,"2026-10-02",100,2,3,95]];
@@ -24,4 +24,18 @@ describe("Normalizador de faturamento",()=>{
  expect(lerPerfil(exportarPerfil([m]))).toEqual([m]);
  expect(()=>lerPerfil('{"versao":1,"mapeamentos":[{"aba":1,"tipo":"mapa","inicio":2,"fim":4,"colunas":{"cliente":"texto"}}]}')).toThrow();
  });
+});
+
+it("ignora resumos fiscais e rodapé da receita sem descartar lançamentos incompletos", () => {
+ const linhas:Linha[]=[
+  ["DÉB.","CRÉD.","VALOR","DIA","HISTÓRICO"],
+  [28,1715,100,"2026-10-01","RECEBIMENTO FICTÍCIO NF 123"],
+  ["BASE DE CÁLCULO ISS",null,null,200,10],
+  [null,null,null,"CAMPOS DOS GOYTACAZES, 31 DE OUTUBRO DE 2026"],
+ ];
+ const resultado=identificarReceitasFaturamento([linhas],false,[0])[0];
+ expect(resultado.erro).toBe("");
+ expect(resultado.receitas).toHaveLength(1);
+ const invalida=[...linhas,[null,1715,70,"2026-10-02","RECEBIMENTO FICTÍCIO NF 124"]];
+ expect(identificarReceitasFaturamento([invalida],false,[0])[0].erro).toContain("conta contábil não reconhecida");
 });
