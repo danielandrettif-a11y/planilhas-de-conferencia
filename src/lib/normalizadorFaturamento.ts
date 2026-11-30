@@ -29,10 +29,10 @@ export function dataSerial(v:Celula,o:Origem,base1904=false):number{
  const t=new Date(Date.UTC(y,m-1,d));if(y>=1900&&y<=9999&&t.getUTCFullYear()===y&&t.getUTCMonth()===m-1&&t.getUTCDate()===d)return (t.getTime()-Date.UTC(1899,11,30))/86400000;
  throw falha(o,"data inválida ou ausente.");
 }
-type CampoMapa=Natureza|"nome"|"doc"|"data"|"bruto"|"lei"|"guiaIss";
-type CampoReceita="debito"|"credito"|"valor"|"data"|"historico"|"doc";
-type Mapa<T extends string>=Partial<Record<T,number>>;
-const mapaAliases:Record<CampoMapa,string[]>={
+export type CampoMapa=Natureza|"nome"|"doc"|"data"|"bruto"|"lei"|"guiaIss";
+export type CampoReceita="debito"|"credito"|"valor"|"data"|"historico"|"doc";
+export type Mapa<T extends string>=Partial<Record<T,number>>;
+export const mapaAliases:Record<CampoMapa,string[]>={
  nome:["CONVENIO","CONVENIOS","RAZAOSOCIAL","EMPRESA","CLIENTE","NOMECLIENTE","NOME"],
  doc:["NOTA","FISCAL","NOTAFISCAL","NF","NUMERONF","NUMERODANOTA","DOC"],
  bruto:["BRUTODANF","BRUTONF","VALORBRUTO","VRBRUTO","VALORAPRES","APRES","VALORAPRESENTADO","VALORDANF","BRUTO","VALORORIGINAL"],
@@ -40,7 +40,7 @@ const mapaAliases:Record<CampoMapa,string[]>={
  irf:["IRF","IRRF"],pis:["PIS"],cofins:["COFINS"],irpj:["IRPJ"],csll:["CSLL"],iss:["ISS","ISSTX","ISSRETIDO"],taxas:["TAXAS","TAXA"],juros:["JUROS","VALORJUROS","JUROSRECEBIDOS"],
  guiaIss:["GUIAISSAPAGAR","GUIAISSAPAG","ISSAPAGAR"],liquido:["LIQREC","LIQUIDORECEBIDO","LIQUIDO","VALORLIQUIDO"],lei:["LEI","LEI10833","TOTALLEI10833","TOTALPCC"]
 };
-const receitaAliases:Record<CampoReceita,string[]>={debito:["DEB","DEBITO"],credito:["CRED","CREDITO"],valor:["VALOR","VPAGO","VALORPAGO"],data:["DIA","DATA","DATACREDITO"],historico:["COMPLEMENTOHISTORICO","HISTORICO","CONVENIO","CONVENIOS","NOMECONVENIO","NOMEDOCONVENIO"],doc:["DOC","NF","NOTAFISCAL"]};
+export const receitaAliases:Record<CampoReceita,string[]>={debito:["DEB","DEBITO"],credito:["CRED","CREDITO"],valor:["VALOR","VPAGO","VALORPAGO"],data:["DIA","DATA","DATACREDITO"],historico:["COMPLEMENTOHISTORICO","HISTORICO","CONVENIO","CONVENIOS","NOMECONVENIO","NOMEDOCONVENIO"],doc:["DOC","NF","NOTAFISCAL"]};
 function mapear<T extends string>(linhas:Linha[],i:number,altura:number,aliases:Record<T,string[]>):Mapa<T>|null{
  const m:Mapa<T>={};const trecho=linhas.slice(i,i+altura);
  const largura=Math.max(0,...trecho.map(r=>r.length));
@@ -134,7 +134,8 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean):R
   if(repetido&&repetido.debito!==undefined&&repetido.credito!==undefined&&repetido.valor!==undefined){if(repetido.data!==undefined&&repetido.historico!==undefined)m=repetido;continue;}
   const cel=(k:CampoReceita)=>m[k]===undefined?undefined:r[m[k]!];
   const d=cel("debito"),c=cel("credito"),v=cel("valor");
-  if(vazio(d)&&vazio(c)){if(!vazio(v)&&centavos(v,o)!==0)throw falha(o,"valor sem contas na tabela de receita.");continue;}
+  // Títulos e resumos fora da tabela não são lançamentos; valores órfãos são bloqueados.
+  if(!conta(d)&&!conta(c)&&vazio(cel("data"))){if(!vazio(v)&&centavos(v,o)!==0)throw falha(o,"valor sem contas na tabela de receita.");continue;}
   if(!conta(d)||!conta(c))throw falha(o,"conta contábil não reconhecida.");
   const debito=Number(d),credito=Number(c);
   // No modelo antigo, somente PF e os recebimentos adicionais previamente aprovados são elegíveis.
@@ -153,18 +154,33 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean):R
  return registros;
 }
 export function localizarCabecalhosNormalizados(a:Linha[],b:Linha[]):[number,number]{const x=detectarReceita(a),y=detectarMapa(b);if(!x||!y)throw new Error("Cabeçalhos não reconhecidos.");return [x.fim,y.fim];}
-export function normalizarFaturamento(abas:Linha[][],base1904=false,nomes:string[]=[]):Tratamento{
+export type MapeamentoManual={aba:number;tipo:"mapa"|"receita";inicio:number;fim:number;colunas:Mapa<CampoMapa|CampoReceita>};
+export class EstruturaDesconhecida extends Error{
+ constructor(public aba:number){super("Aba "+aba+": estrutura não reconhecida; configure o mapeamento de colunas.");}
+}
+export function validarMapeamento(m:MapeamentoManual,linhas:Linha[]):void{
+ if(!Number.isInteger(m.inicio)||!Number.isInteger(m.fim)||m.inicio<1||m.fim<m.inicio||m.fim>linhas.length)throw new Error("Informe um intervalo válido de linhas de dados.");
+ const obrigatorios=m.tipo==="mapa"?["nome","doc","data","bruto","liquido"]:["debito","credito","valor","data","historico"];
+ const permitidos=m.tipo==="mapa"?Object.keys(mapaAliases):Object.keys(receitaAliases);
+ const valores=Object.values(m.colunas);
+ const largura=linhas.slice(m.inicio-1,m.fim).reduce((max,r)=>Math.max(max,r.length),0);
+ if(obrigatorios.some(k=>m.colunas[k as CampoMapa|CampoReceita]===undefined)||Object.keys(m.colunas).some(k=>!permitidos.includes(k))||valores.some(c=>!Number.isInteger(c)||c<0||c>=largura)||new Set(valores).size!==valores.length)throw new Error("Associe os campos obrigatórios a colunas distintas e válidas.");
+}
+export function normalizarFaturamento(abas:Linha[][],base1904=false,nomes:string[]=[],manuais:MapeamentoManual[]=[]):Tratamento{
  if(!abas.length)throw new Error("Envie o modelo com pelo menos uma aba.");
  const tabelas:Tratamento["tabelas"]=[],grupos:GrupoNormalizado[]=[];
  const itens:{aba:number;tipo:"mapa"|"receita";notas:NotaNormalizada[];receitas:ReceitaNormalizada[];legado:boolean}[]=[];
  for(let i=0;i<abas.length;i++){
   const linhas=abas[i],aba=i+1;
   if(linhas.every(r=>r.every(vazio))){tabelas.push({aba,tipo:"vazia",registros:0});continue;}
-  const mapa=detectarMapa(linhas),receita=detectarReceita(linhas);
+  const manual=manuais.find(m=>m.aba===aba);
+  if(manual)validarMapeamento(manual,linhas);
+  const dados=manual?linhas.slice(0,manual.fim):linhas;
+  const mapa=manual?(manual.tipo==="mapa"?{inicio:manual.inicio-1,fim:manual.inicio-2,mapa:manual.colunas as Mapa<CampoMapa>}:null):detectarMapa(linhas),receita=manual?(manual.tipo==="receita"?{inicio:manual.inicio-1,fim:manual.inicio-2,mapa:manual.colunas as Mapa<CampoReceita>,legado:false}:null):detectarReceita(linhas);
   if(mapa&&receita)throw new Error("Aba "+aba+": estrutura ambígua; revise a separação das tabelas.");
-  if(mapa){const notas=lerMapa(linhas,mapa,aba,base1904);itens.push({aba,tipo:"mapa",notas,receitas:[],legado:false});tabelas.push({aba,tipo:"mapa",registros:notas.length});}
-  else if(receita){const receitas=lerReceita(linhas,receita,aba,base1904);itens.push({aba,tipo:"receita",notas:[],receitas,legado:receita.legado});tabelas.push({aba,tipo:"receita",registros:receitas.length});}
-  else throw new Error("Aba "+aba+": estrutura não reconhecida; nenhum dado será importado automaticamente.");
+  if(mapa){const notas=lerMapa(dados,mapa,aba,base1904);itens.push({aba,tipo:"mapa",notas,receitas:[],legado:false});tabelas.push({aba,tipo:"mapa",registros:notas.length});}
+  else if(receita){const receitas=lerReceita(dados,receita,aba,base1904);itens.push({aba,tipo:"receita",notas:[],receitas,legado:receita.legado});tabelas.push({aba,tipo:"receita",registros:receitas.length});}
+  else throw new EstruturaDesconhecida(aba);
  }
  const receitas=itens.filter(i=>i.tipo==="receita");
  const criar=(id:string,rotulo:string,lista:typeof itens)=>{const mapas=lista.filter(i=>i.tipo==="mapa");if(!mapas.length)throw new Error("Aba "+lista[0].aba+": receita sem mapa associado.");grupos.push({id,rotulo,notas:mapas.flatMap(i=>i.notas),receitas:lista.flatMap(i=>i.receitas),abasMapa:mapas.length,classificar:mapas.length>=2,avisos:[]});};
