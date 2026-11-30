@@ -179,6 +179,8 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean,li
   // Resumos fiscais podem ocupar a coluna de débito e apresentar valores na coluna de data.
   if(typeof r[0]==="string"&&!conta(d)&&!conta(c)&&vazio(v)&&vazio(cel("doc"))&&
    /^(BASEDECALCULO|BASEDECALC|BASEP(?:ARA)?|TOTAL|SUBTOTAL)/.test(normal(r[0])))continue;
+  if(!conta(d)&&!conta(c)&&vazio(cel("doc"))&&vazio(cel("data"))&&typeof v==="string"&&
+   /^.+,\s*\d{1,2}\s+de\s+\p{L}+/iu.test(v.trim()))continue;
   if(!conta(d)&&!conta(c)&&vazio(v)&&vazio(cel("doc"))&&typeof cel("data")==="string"&&
    /^.+,\s*\d{1,2}\s+de\s+\p{L}+/iu.test(texto(cel("data"))))continue;
   // Resumo fiscal fora da tabela: rótulo textual na primeira coluna e valores auxiliares, sem contas, NF, data válida ou valor de lançamento.
