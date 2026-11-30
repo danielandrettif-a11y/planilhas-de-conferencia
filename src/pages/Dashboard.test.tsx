@@ -15,10 +15,12 @@ describe("navegação das áreas", () => {
       expect(screen.getByRole("button", { name: new RegExp(name) })).toBeInTheDocument();
     }
     expect(screen.getByRole("button", { name: /Conversor PDF e Excel/ })).toBeVisible();
+    expect(screen.queryByText("Recebimentos Bancários")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Recebimentos Bancários/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Ver mais" }));
     expect(screen.getByRole("button", { name: /Recebimentos Bancários/ })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Ver menos" }));
+    expect(screen.queryByText("Recebimentos Bancários")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Recebimentos Bancários/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Folha de pagamento/ }));
     expect(screen.getByRole("heading", { name: "Folha de pagamento" })).toBeInTheDocument();
