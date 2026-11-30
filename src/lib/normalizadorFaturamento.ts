@@ -82,6 +82,7 @@ function detectarReceita(linhas:Linha[]):CabReceita|null{
    // Tabelas com títulos parciais só aceitam a posição omitida quando o restante do esquema coincide.
    if(m.debito===1&&m.credito===2&&m.valor===4&&m.doc===3&&m.historico===5&&vazio(linhas[i][0]))m.data=0;
    if(m.debito===1&&m.credito===2&&m.valor===3&&m.doc===0&&m.data===4&&vazio(linhas[i][5]))m.historico=5;
+   if(m.debito===0&&m.credito===1&&m.valor===2&&m.data===3&&m.historico===undefined)m.historico=4;
    if(m.data!==undefined&&m.historico!==undefined)return {inicio:i,fim:i,mapa:m,legado};
   }
  }
@@ -166,7 +167,7 @@ function naturezaHistorico(h:string):Natureza|null{
  if(/RECEB|CREDIT|QUITAC|ANTEC/.test(n))return "liquido";
  return null;
 }
-function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean,linhaInicial:number):ReceitaNormalizada[]{
+function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean,linhaInicial:number,todas=false):ReceitaNormalizada[]{
  const registros:ReceitaNormalizada[]=[];let m=cab.mapa;
  for(let i=cab.fim+1;i<linhas.length;i++){
   const r=linhas[i],o={aba,linha:i+1+linhaInicial};
@@ -184,7 +185,7 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean,li
   if(!conta(d)||!conta(c))throw falha(o,"conta contábil não reconhecida.");
   const debito=Number(d),credito=Number(c);
   // No modelo antigo, somente PF e os recebimentos adicionais previamente aprovados são elegíveis.
-  if(cab.legado&&(debito!==42||![232,1715].includes(credito)))continue;
+  if(!todas&&cab.legado&&(debito!==42||![232,1715].includes(credito)))continue;
   const valor=centavos(v,o);if(!valor)continue;
   const historico=texto(cel("historico"));if(!historico)throw falha(o,"histórico ausente.");
   const h=historico.replace(/^VALOR RECEBIDO PESSOA F[IÍ]SICA\s+/i,"");
@@ -192,11 +193,21 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean,li
   const doc=texto(cel("doc")).toUpperCase()||match?.[2]||"";
   if(doc&&!docValido(doc))throw falha(o,"identificação de documento não reconhecida na receita.");
   const nome=match?.[1]?.trim()??h.replace(/^(?:VR\.?|VALOR)\s*(?:RECEBIDO|RECEBITO|CREDITADO)\s*(?:DE|CONVÊNIO\s*=)?\s*/i,"").trim();
-  const pfConfirmada=cab.legado&&debito===42&&credito===232&&!!match&&!/TOTAL|GISS/i.test(h);
-  if(cab.legado&&credito===232&&!pfConfirmada)throw falha(o,"nome ou NF da pessoa física não reconhecido.");
+  const pfConfirmada=!todas&&cab.legado&&debito===42&&credito===232&&!!match&&!/TOTAL|GISS/i.test(h);
+  if(!todas&&cab.legado&&credito===232&&!pfConfirmada)throw falha(o,"nome ou NF da pessoa física não reconhecido.");
   registros.push({origem:o,data:dataSerial(cel("data"),o,base1904),doc,valor,debito,credito,historico,nome,natureza:naturezaHistorico(h),pfConfirmada});
  }
  return registros;
+}
+export function identificarReceitasFaturamento(abas:Linha[][],base1904:boolean,linhasIniciais:number[]){
+ return abas.flatMap((linhas,i)=>{
+  const cabecalho=detectarReceita(linhas);
+  if(!cabecalho||detectarMapa(linhas))return [];
+  try {
+   const receitas=lerReceita(linhas,cabecalho,i+1,base1904,linhasIniciais[i]??0,true);
+   return [{aba:i+1,receitas,erro:receitas.length?"":"A aba de receita não contém lançamentos."}];
+  } catch(e){return [{aba:i+1,receitas:[],erro:e instanceof Error?e.message:"Não foi possível ler a receita."}];}
+ });
 }
 export function localizarCabecalhosNormalizados(a:Linha[],b:Linha[]):[number,number]{const x=detectarReceita(a),y=detectarMapa(b);if(!x||!y)throw new Error("Cabeçalhos não reconhecidos.");return [x.fim,y.fim];}
 export type MapeamentoManual={aba:number;tipo:"mapa"|"receita";inicio:number;fim:number;colunas:Mapa<CampoMapa|CampoReceita>;ignorarColunas?:number[]};

@@ -91,3 +91,44 @@ it("pede apenas a escolha da aba quando há mais de um mapa de faturamento", asy
   expect(screen.getByRole("heading", { name: "MAPA B" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Baixar importação" })).toBeEnabled();
 });
+
+it("gera receita e mapa com contas vazias, separação e correspondências conferidas", async () => {
+  const livro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(livro, XLSX.utils.aoa_to_sheet([
+    ["DÉB.", "CRÉD.", "VALOR", "DIA", "HISTÓRICO"],
+    [253, 1715, 5, "01/10/2026", "VALOR DO ISS A RECUPERAR CONVÊNIO FICTÍCIO NF. 00123"],
+    [28, 1715, 40, "02/10/2026", "PESSOA FÍSICA NF. 321"],
+  ]), "RECEITA");
+  XLSX.utils.book_append_sheet(livro, XLSX.utils.aoa_to_sheet(mapa), "MAPA");
+  const arquivo = new NodeFile([XLSX.write(livro, { type: "buffer", bookType: "xlsx" })], "faturamento.xlsx");
+  render(<Faturamento />);
+  fireEvent.click(screen.getByRole("radio", { name: "Receita + Mapa" }));
+  fireEvent.change(screen.getByLabelText(/planilha de faturamento/i), { target: { files: [arquivo] } });
+  expect(await screen.findByText(/1 correspondência\(s\)/)).toBeInTheDocument();
+
+  const createObjectURL = vi.fn((_blob: NodeBlob) => "blob:faturamento");
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  vi.stubGlobal("URL", { createObjectURL, revokeObjectURL: vi.fn() });
+  vi.stubGlobal("Blob", NodeBlob);
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Baixar importação" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("3 lançamento(s)");
+    const out = new ExcelJS.Workbook();
+    const bytes = Buffer.from(await createObjectURL.mock.calls[0][0].arrayBuffer());
+    await out.xlsx.load(bytes as unknown as Parameters<typeof out.xlsx.load>[0]);
+    const sh = out.getWorksheet("Planilha1")!;
+    expect(sh.getCell("B2").value).toBe(5);
+    expect(sh.getCell("B3").value).toBe(95);
+    expect(sh.getCell("B4").value).toBeNull();
+    expect(sh.getCell("B5").value).toBe(40);
+    expect(sh.getCell("E5").value).toBe("321");
+    for (const linha of [2, 3, 5]) {
+      expect(sh.getCell("C" + linha).value).toBeNull();
+      expect(sh.getCell("D" + linha).value).toBeNull();
+    }
+  } finally {
+    cleanup();
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
