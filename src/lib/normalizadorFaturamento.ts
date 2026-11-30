@@ -177,14 +177,14 @@ export function normalizarFaturamento(abas:Linha[][],base1904=false,nomes:string
   if(manual)validarMapeamento(manual,linhas);
   const dados=manual?linhas.slice(0,manual.fim):linhas;
   const mapa=manual?(manual.tipo==="mapa"?{inicio:manual.inicio-1,fim:manual.inicio-2,mapa:manual.colunas as Mapa<CampoMapa>}:null):detectarMapa(linhas),receita=manual?(manual.tipo==="receita"?{inicio:manual.inicio-1,fim:manual.inicio-2,mapa:manual.colunas as Mapa<CampoReceita>,legado:false}:null):detectarReceita(linhas);
-  if(mapa&&receita)throw new Error("Aba "+aba+": estrutura ambígua; revise a separação das tabelas.");
+  if(mapa&&receita)throw new EstruturaDesconhecida(aba);
   if(mapa){const notas=lerMapa(dados,mapa,aba,base1904);itens.push({aba,tipo:"mapa",notas,receitas:[],legado:false});tabelas.push({aba,tipo:"mapa",registros:notas.length});}
   else if(receita){const receitas=lerReceita(dados,receita,aba,base1904);itens.push({aba,tipo:"receita",notas:[],receitas,legado:receita.legado});tabelas.push({aba,tipo:"receita",registros:receitas.length});}
   else throw new EstruturaDesconhecida(aba);
  }
  const receitas=itens.filter(i=>i.tipo==="receita");
  const criar=(id:string,rotulo:string,lista:typeof itens)=>{const mapas=lista.filter(i=>i.tipo==="mapa");if(!mapas.length)throw new Error("Aba "+lista[0].aba+": receita sem mapa associado.");grupos.push({id,rotulo,notas:mapas.flatMap(i=>i.notas),receitas:lista.flatMap(i=>i.receitas),abasMapa:mapas.length,classificar:mapas.length>=2,avisos:[]});};
- if(receitas.length<=1){if(!itens.length)throw new Error("Nenhum lançamento identificado.");criar("unico","Faturamento",itens);}
+ if(receitas.length<=1){if(!itens.length)throw new Error("Nenhum lançamento identificado.");const nomeados=itens.filter(i=>i.tipo==="mapa"&&/^MAPA\s+/i.test(nomes[i.aba-1]??""));if(nomeados.length>1&&new Set(nomeados.map(i=>normal(nomes[i.aba-1].replace(/^MAPA\s+/i,"")))).size>1)throw new Error("Aba "+nomeados[0].aba+": existem mapas de empresas distintas sem receitas associadas; separe os conjuntos antes de importar.");criar("unico","Faturamento",itens);}
  else{
   // Arquivos com várias receitas: associação explícita pelo sufixo do nome da aba, nunca por NF global.
   const chave=(n:string)=>normal(n.replace(/^\s*(?:RECEITA|MAPA)\s*[-_ ]*/i,""));
