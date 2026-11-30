@@ -140,6 +140,24 @@ function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean,linhaIni
  }
  return notas;
 }
+
+export function identificarMapasFaturamento(abas: Linha[][], base1904: boolean, linhasIniciais: number[]) {
+  return abas.flatMap((linhas, i) => {
+    const cabecalho = detectarMapa(linhas);
+    if (!cabecalho || !naturezas.some(c => c !== "liquido" && c !== "juros" && c !== "taxas" && cabecalho.mapa[c] !== undefined)) return [];
+    const aba = i + 1;
+    try {
+      const notas = lerMapa(linhas, cabecalho, aba, base1904, linhasIniciais[i] ?? 0);
+      if (!notas.length) return [{ aba, notas, erro: "O mapa está sem registros de faturamento." }];
+      return [{ aba, notas, erro: "" }];
+    } catch (e) {
+      const erro = e instanceof EstruturaDesconhecida
+        ? "O mapa tem valores em colunas sem identificação. Confira os títulos dessas colunas no arquivo."
+        : e instanceof Error ? e.message : "Não foi possível ler este mapa.";
+      return [{ aba, notas: [], erro }];
+    }
+  });
+}
 function naturezaHistorico(h:string):Natureza|null{
  const n=h.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
  if(/\bIRPJ\b/.test(n))return "irpj";
