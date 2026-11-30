@@ -364,7 +364,6 @@ export async function buildXlsxFile(
   workbook.creator = "Conversor de Planilhas";
   workbook.created = options.generatedAt ?? new Date();
   workbook.calcProperties.fullCalcOnLoad = true;
-  workbook.calcProperties.forceFullCalc = true;
 
   const sheets = (Array.isArray(input) ? input : [{ conta: "Notas Fiscais", result: input }])
     .slice()
