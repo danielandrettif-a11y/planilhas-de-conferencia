@@ -134,7 +134,9 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean):R
   if(repetido&&repetido.debito!==undefined&&repetido.credito!==undefined&&repetido.valor!==undefined){if(repetido.data!==undefined&&repetido.historico!==undefined)m=repetido;continue;}
   const cel=(k:CampoReceita)=>m[k]===undefined?undefined:r[m[k]!];
   const d=cel("debito"),c=cel("credito"),v=cel("valor");
-  // Títulos e resumos fora da tabela não são lançamentos; valores órfãos são bloqueados.
+  if(r.every(vazio))continue;
+  // Resumo fiscal fora da tabela: rótulo textual na primeira coluna e valores auxiliares, sem contas, NF, data válida ou valor de lançamento.
+  if(vazio(d)&&vazio(c)&&vazio(v)&&typeof r[0]==="string"&&/^(?:BASE DE|VALOR DO|VALOR DA|PIS\b|COFINS\b|CSLL\b|IRPJ\b|IRRF?\b|ISS\b|TOTAL\b|APURAC|IMPOSTO|RETEN|DEDU|OBS|SALDO|RECEITA|FATURAMENTO|SIMPLES|ENCERR)/i.test(r[0].trim()))continue;
   if(!conta(d)&&!conta(c)&&vazio(cel("data"))){if(!vazio(v)&&centavos(v,o)!==0)throw falha(o,"valor sem contas na tabela de receita.");continue;}
   if(!conta(d)||!conta(c))throw falha(o,"conta contábil não reconhecida.");
   const debito=Number(d),credito=Number(c);
@@ -147,7 +149,7 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean):R
   const doc=texto(cel("doc")).toUpperCase()||match?.[2]||"";
   if(doc&&!docValido(doc))throw falha(o,"identificação de documento não reconhecida na receita.");
   const nome=match?.[1]?.trim()??h.replace(/^(?:VR\.?|VALOR)\s*(?:RECEBIDO|RECEBITO|CREDITADO)\s*(?:DE|CONVÊNIO\s*=)?\s*/i,"").trim();
-  const pfConfirmada=debito===42&&credito===232&&!!match&&!/TOTAL|GISS/i.test(h);
+  const pfConfirmada=cab.legado&&debito===42&&credito===232&&!!match&&!/TOTAL|GISS/i.test(h);
   if(cab.legado&&credito===232&&!pfConfirmada)throw falha(o,"nome ou NF da pessoa física não reconhecido.");
   registros.push({origem:o,data:dataSerial(cel("data"),o,base1904),doc,valor,debito,credito,historico,nome,natureza:naturezaHistorico(h),pfConfirmada});
  }
