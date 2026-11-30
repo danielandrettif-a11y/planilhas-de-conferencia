@@ -74,11 +74,11 @@ function detectarReceita(linhas:Linha[]):CabReceita|null{
  for(let i=0;i<linhas.length;i++){
   const m=mapear(linhas,i,1,receitaAliases);
   if(m&&m.debito!==undefined&&m.credito!==undefined&&m.valor!==undefined){
-   const legado=m.debito===0&&m.credito===1&&m.valor===2&&m.data===3&&m.historico===4;
+   const legado=m.doc===undefined;
    // Tabelas com títulos parciais só aceitam a posição omitida quando o restante do esquema coincide.
    if(m.debito===1&&m.credito===2&&m.valor===4&&m.doc===3&&m.historico===5&&vazio(linhas[i][0]))m.data=0;
    if(m.debito===1&&m.credito===2&&m.valor===3&&m.doc===0&&m.data===4&&vazio(linhas[i][5]))m.historico=5;
-   if(m.data!==undefined&&m.historico!==undefined)return {inicio:i,fim:i,mapa:m,legado:legado||m.doc===undefined};
+   if(m.data!==undefined&&m.historico!==undefined)return {inicio:i,fim:i,mapa:m,legado};
   }
  }
  // Estrutura sem cabeçalho: exige pelo menos dois registros consecutivos com data, contas, valor e histórico.
@@ -103,7 +103,7 @@ function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean):NotaNor
   const parciais:Partial<Record<CampoMapa,string[]>>={data:["CREDITO"],bruto:["APRES","VALOR"]};
   if(preenchidas.length>=3&&preenchidas.every(([c,v])=>{const k=(Object.keys(m) as CampoMapa[]).find(k=>m[k]===c);return k!==undefined&&(mapaAliases[k].includes(normal(v))||(parciais[k]??[]).includes(normal(v)));})&&normal(cel("doc"))==="NF"&&mapaAliases.liquido.includes(normal(cel("liquido")))){reset();continue;}
   if(!nome&&semId&&n){const ks=camposValores.filter(k=>!vazio(cel(k)));const cols=new Set(ks.map(k=>m[k]));if(ks.length>=2&&preenchidas.every(([c])=>cols.has(c))&&ks.every(k=>Math.abs(centavos(cel(k),o)-(acumulados.get(k)??0))<=n)){reset();continue;}}
-  if(semId&&camposValores.every(k=>vazio(cel(k))||centavos(cel(k),o)===0))continue;
+  if(semId&&camposValores.every(k=>vazio(cel(k))||centavos(cel(k),o)===0)&&Array.from(r.entries()).every(([c,v])=>vazio(v)||c===m.nome||camposValores.some(k=>m[k]===c)))continue;
   // Resumo auxiliar do modelo antigo, sem identificação nem valores nas colunas monetárias mapeadas.
   if(!nome&&vazio(cel("data"))&&naturezas.every(k=>vazio(cel(k)))&&normal(cel("doc"))==="RESUMO")continue;
   if(!nome||!doc||vazio(cel("data")))throw falha(o,"registro incompleto; confira cliente, NF e data.");
@@ -134,7 +134,7 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean):R
   if(repetido&&repetido.debito!==undefined&&repetido.credito!==undefined&&repetido.valor!==undefined){if(repetido.data!==undefined&&repetido.historico!==undefined)m=repetido;continue;}
   const cel=(k:CampoReceita)=>m[k]===undefined?undefined:r[m[k]!];
   const d=cel("debito"),c=cel("credito"),v=cel("valor");
-  if(vazio(d)&&vazio(c)){if(!vazio(v)&&typeof v==="number"&&v!==0)throw falha(o,"valor sem contas na tabela de receita.");continue;}
+  if(vazio(d)&&vazio(c)){if(!vazio(v)&&centavos(v,o)!==0)throw falha(o,"valor sem contas na tabela de receita.");continue;}
   if(!conta(d)||!conta(c))throw falha(o,"conta contábil não reconhecida.");
   const debito=Number(d),credito=Number(c);
   // No modelo antigo, somente PF e os recebimentos adicionais previamente aprovados são elegíveis.
@@ -144,6 +144,7 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean):R
   const h=historico.replace(/^VALOR RECEBIDO PESSOA F[IÍ]SICA\s+/i,"");
   const match=h.match(/^(.+?)\s+N\s*\.?\s*F\s*[.:\-]?\s*(\d+(?:\s*[/-]\s*\d+)*)\s*\.?$/i);
   const doc=texto(cel("doc")).toUpperCase()||match?.[2]||"";
+  if(doc&&!docValido(doc))throw falha(o,"identificação de documento não reconhecida na receita.");
   const nome=match?.[1]?.trim()??h.replace(/^(?:VR\.?|VALOR)\s*(?:RECEBIDO|RECEBITO|CREDITADO)\s*(?:DE|CONVÊNIO\s*=)?\s*/i,"").trim();
   const pfConfirmada=debito===42&&credito===232&&!!match&&!/TOTAL|GISS/i.test(h);
   if(cab.legado&&credito===232&&!pfConfirmada)throw falha(o,"nome ou NF da pessoa física não reconhecido.");
