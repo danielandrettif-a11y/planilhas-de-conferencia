@@ -39,3 +39,16 @@ it("ignora resumos fiscais e rodapé da receita sem descartar lançamentos incom
  const invalida=[...linhas,[null,1715,70,"2026-10-02","RECEBIMENTO FICTÍCIO NF 124"]];
  expect(identificarReceitasFaturamento([invalida],false,[0])[0].erro).toContain("conta contábil não reconhecida");
 });
+
+it("ignora rodapé de cidade na coluna de valor e preserva a validação de lançamentos", () => {
+ const linhas:Linha[]=[
+  ["DÉB.","CRÉD.","VALOR","DIA","HISTÓRICO"],
+  [28,1715,100,"2026-10-01","RECEBIMENTO FICTÍCIO NF 123"],
+  [null,null,"CAMPOS DOS GOYTACAZES/RJ, 31 DE OUTUBRO DE 2026"],
+ ];
+ const resultado=identificarReceitasFaturamento([linhas],false,[0])[0];
+ expect(resultado.erro).toBe("");
+ expect(resultado.receitas).toHaveLength(1);
+ const invalida=[...linhas,[28,1715,"valor inválido","2026-10-02","RECEBIMENTO FICTÍCIO NF 124"]];
+ expect(identificarReceitasFaturamento([invalida],false,[0])[0].erro).toContain("valor monetário inválido");
+});
