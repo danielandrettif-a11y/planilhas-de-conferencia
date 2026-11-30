@@ -37,18 +37,18 @@ describe("download conjunto",()=>{
     mocks.folha.mockResolvedValue([{codigo:"0104",nome:"Empresa Teste",competencia:"2026-09",liquido:10000,eventos:[{codigo:"1",clc:"1000",descricao:"Salário",grupo:"provento",valor:10000}],errosLeitura:[],paginas:[1]}]);
     mocks.calcular.mockReturnValue({lancamentos:[],ignorados:[],pendentes:[],liquidoCalculado:10000,diferenca:0});
     render(<FolhaPagamento/>); preencher("PDF da folha"); await screen.findByText("Valores conferem.");
-    await conferirZip(["Folha Empresa Teste 09-2026.pdf","Folha Empresa Teste 09-2026 - Conferência.xlsx","Folha Empresa Teste 09-2026 - Importação.xlsx"]);
+    await conferirZip(["Folha EMPRESA TESTE 09-2026.pdf","Conferencia EMPRESA TESTE 09-2026.xlsx","Importacao EMPRESA TESTE 09-2026.xlsx"]);
   });
   it("gera PDF e duas planilhas em férias",async()=>{
     mocks.ferias.mockResolvedValue([{codigo:"0104",empresa:"Empresa Teste",competencia:"2026-09",bruto:10000,inss:0,irrf:0,pensao:0,liquido:10000,pendentes:[],pagina:1}]);
     render(<Ferias/>); preencher("PDF de férias"); await screen.findByText(/1 recibos/);
-    await conferirZip(["Férias Empresa Teste 09-2026.pdf","Férias Empresa Teste 09-2026 - Conferência.xlsx","Férias Empresa Teste 09-2026 - Importação.xlsx"]);
+    await conferirZip(["Ferias EMPRESA TESTE 09-2026.pdf","Conferencia EMPRESA TESTE 09-2026.xlsx","Importacao EMPRESA TESTE 09-2026.xlsx"]);
   });
   it("gera PDF e planilha em autônomo",async()=>{
     mocks.autonomos.mockResolvedValue([{codigo:"0104",nome:"Empresa Teste",problemas:[],paginas:[1],totais:{bruto:10000,inss:0,irrf:0,liquido:10000},pessoas:[{codigo:"1",competencia:"2026-09"}]}]);
     mocks.lancar.mockReturnValue({pendencias:[],lancamentos:[]});
     render(<Autonomo/>); preencher("PDF de autônomos"); await screen.findByText(/1 profissional/);
-    await conferirZip(["Autônomo Empresa Teste 09-2026.pdf","Autônomo Empresa Teste 09-2026 - Importação.xlsx"]);
+    await conferirZip(["Autonomo EMPRESA TESTE 09-2026.pdf","Importacao EMPRESA TESTE 09-2026.xlsx"]);
   });
   it("impede ZIP com importação pendente",async()=>{
     mocks.folha.mockResolvedValue([{codigo:"0104",nome:"Empresa Teste",competencia:"2026-09",liquido:10000,eventos:[{codigo:"1"}],errosLeitura:[],paginas:[1]}]);

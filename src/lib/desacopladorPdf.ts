@@ -129,7 +129,7 @@ export async function lerPaginasPdf(file: File, signal?: AbortSignal, progresso?
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (signal?.aborted) { bytes.fill(0); cancelar(signal); }
-  const task = pdfjs.getDocument({data: bytes, isEvalSupported: false});
+  const task = pdfjs.getDocument({data: bytes});
   const abort = () => { void task.destroy().catch(() => {}); };
   signal?.addEventListener("abort", abort, {once: true});
   try {
