@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { converterGrupoFaturamento, type Linha, type ResultadoFaturamento } from "@/lib/faturamento";
-import { identificarMapasFaturamento } from "@/lib/normalizadorFaturamento";
+import { converterGrupoFaturamento, type Linha, type ResultadoFaturamento, type LancamentoFaturamento } from "@/lib/faturamento";
+import { transformarReceita, conciliarReceita } from "@/lib/receitaFaturamento";
+import { identificarReceitasFaturamento, identificarMapasFaturamento } from "@/lib/normalizadorFaturamento";
 
 const painel = "space-y-4 rounded-2xl border bg-card p-6";
 const botao = "rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50";
@@ -14,6 +15,9 @@ type Mapa = {
 };
 
 export default function Faturamento() {
+  const [modo, setModo] = useState<"receita" | "mapa" | "ambos">("mapa");
+  const [receitas, setReceitas] = useState<{ aba: number; nome: string; erro: string; lancamentos: LancamentoFaturamento[] }[]>([]);
+  const [receitaSelecionada, setReceitaSelecionada] = useState<number | null>(null);
   const [mapas, setMapas] = useState<Mapa[]>([]);
   const [ignoradas, setIgnoradas] = useState<string[]>([]);
   const [selecionada, setSelecionada] = useState<number | null>(null);
@@ -23,6 +27,7 @@ export default function Faturamento() {
   const campo = useRef<HTMLInputElement>(null);
   const versao = useRef(0);
   const downloads = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const receita = receitas.find(r => r.aba === receitaSelecionada);
   const mapa = mapas.find(m => m.aba === selecionada);
 
   useEffect(() => {
@@ -39,6 +44,8 @@ export default function Faturamento() {
 
   function limparMapas() {
     setMapas([]);
+    setReceitas([]);
+    setReceitaSelecionada(null);
     setIgnoradas([]);
     setSelecionada(null);
     setErro("");
@@ -73,13 +80,18 @@ export default function Faturamento() {
       abas = nomes.map(nome => XLSX.utils.sheet_to_json<Linha>(
         livro.Sheets[nome], { header: 1, raw: true, blankrows: true },
       ));
-      const encontrados = identificarMapasFaturamento(abas, !!livro.Workbook?.WBProps?.date1904, linhasIniciais);
-      const reconhecidas = new Set(encontrados.map(m => m.aba));
+      const base1904 = !!livro.Workbook?.WBProps?.date1904;
+      const encontrados = modo === "receita" ? [] : identificarMapasFaturamento(abas, base1904, linhasIniciais);
+      const receitasEncontradas = modo === "mapa" ? [] : identificarReceitasFaturamento(abas, base1904, linhasIniciais);
+      const opcoesReceita = receitasEncontradas.map(r => ({ aba: r.aba, nome: nomes[r.aba - 1], erro: r.erro, lancamentos: transformarReceita(r.receitas) }));
+      setReceitas(opcoesReceita);
+      if (opcoesReceita.length === 1) setReceitaSelecionada(opcoesReceita[0].aba);
+      const reconhecidas = new Set([...encontrados, ...receitasEncontradas].map(m => m.aba));
       setIgnoradas(nomes.filter((_, i) => !reconhecidas.has(i + 1) && abas[i].some(linha =>
         linha.some(valor => valor != null && String(valor).trim()),
       )));
-      if (!encontrados.length) {
-        setErro("Nenhum mapa de faturamento encontrado. Anexe uma planilha com fornecedor ou convênio, data, NF, impostos e valor líquido.");
+      if ((modo !== "receita" && !encontrados.length) || (modo !== "mapa" && !receitasEncontradas.length)) {
+        setErro(modo === "ambos" ? "O arquivo precisa conter uma aba de receita e um mapa reconhecíveis." : modo === "receita" ? "Nenhuma aba de receita reconhecida." : "Nenhum mapa de faturamento encontrado. Anexe uma planilha com fornecedor ou convênio, data, NF, impostos e valor líquido.");
         return;
       }
 
@@ -107,7 +119,10 @@ export default function Faturamento() {
   }
 
   async function baixar() {
-    if (!mapa?.resultado || ocupado) return;
+    if (ocupado || (modo !== "receita" && !mapa?.resultado) || (modo !== "mapa" && (!receita || receita.erro))) return;
+    const lancamentosMapa = modo === "receita" ? [] : mapa!.resultado!.pj;
+    const conciliacao = modo === "ambos" ? conciliarReceita(lancamentosMapa, receita!.lancamentos) : null;
+    const lancamentosReceita = modo === "mapa" ? [] : conciliacao?.restantes ?? receita!.lancamentos;
     const atual = ++versao.current;
     setOcupado("download");
     setErro("");
@@ -120,8 +135,14 @@ export default function Faturamento() {
       const wb = new ExcelJS.Workbook();
       const sh = wb.addWorksheet("Planilha1");
       sh.addRow(["DATA", "VALOR", "DEBITO", "CREDITO", "Doc", "HISTORICO"]);
-      for (const { data, valor, doc, historico, avisoData } of mapa.resultado.pj) {
+      const lancamentos = [...lancamentosMapa, ...lancamentosReceita];
+      for (const [indice, { data, valor, doc, historico, avisoData, avisoRevisao }] of lancamentos.entries()) {
+        if (modo === "ambos" && lancamentosMapa.length && lancamentosReceita.length && indice === lancamentosMapa.length) sh.addRow([]);
         const linha = sh.addRow([data, valor, null, null, doc, historico]);
+        if (avisoRevisao) {
+          linha.getCell(6).font = { color: { argb: "FFC00000" }, bold: true };
+          linha.getCell(6).note = avisoRevisao;
+        }
         if (avisoData) {
           const celula = linha.getCell(1);
           celula.font = { color: { argb: "FFC00000" }, bold: true };
@@ -140,7 +161,7 @@ export default function Faturamento() {
       }));
       const link = document.createElement("a");
       link.href = url;
-      const nomeSeguro = mapa.nome.replace(/[\\/:*?"<>|]/g, " ").trim();
+      const nomeSeguro = (mapa?.nome ?? receita!.nome).replace(/[\\/:*?"<>|]/g, " ").trim();
       link.download = `Faturamento - ${nomeSeguro} - Importação.xlsx`;
       document.body.appendChild(link);
       try {
@@ -152,12 +173,7 @@ export default function Faturamento() {
           downloads.current.delete(url);
         }, 1000));
       }
-      if (mapas.length === 1) {
-        setMapas([]);
-        setSelecionada(null);
-        if (campo.current) campo.current.value = "";
-      }
-      setStatus(`Importação baixada. ${mapa.resultado.pj.length} lançamento(s) da aba ${mapa.nome}.`);
+      setStatus(`Importação baixada. ${lancamentos.length} lançamento(s) da aba ${mapa?.nome ?? receita?.nome}.`);
     } catch {
       if (atual === versao.current) setErro("Não foi possível gerar a importação. Tente baixar novamente.");
     } finally {
@@ -169,9 +185,14 @@ export default function Faturamento() {
   return <section className="space-y-5">
     <div>
       <h1 className="text-3xl font-semibold">Faturamento</h1>
-      <p className="mt-2 text-muted-foreground">Anexe o mapa de faturamento para gerar a importação do Alterdata.</p>
+      <p className="mt-2 text-muted-foreground">Escolha o tipo de faturamento e anexe a planilha para gerar a importação do Alterdata.</p>
     </div>
 
+    <fieldset className={painel} disabled={ocupado !== null}>
+      <legend className="px-1 font-semibold">O que você quer importar?</legend>
+      {([["receita", "Receita"], ["mapa", "Mapa"], ["ambos", "Receita + Mapa"]] as const).map(([valor, rotulo]) =>
+        <label key={valor} className="mr-5 inline-flex items-center gap-2"><input type="radio" name="modo" checked={modo === valor} onChange={() => { limpar(); setModo(valor); }} />{rotulo}</label>)}
+    </fieldset>
     <div className={painel}>
       <label className="block text-sm font-medium">
         Planilha de faturamento (.xlsx, .xls ou .ods)
@@ -179,7 +200,7 @@ export default function Faturamento() {
           className="mt-2 block w-full rounded-lg border border-input bg-background p-3"
           onChange={e => { const arquivo = e.target.files?.[0]; if (arquivo) void ler(arquivo); }} />
       </label>
-      <p className="text-sm text-muted-foreground">Use o mapa com convênios ou fornecedores, notas, datas e impostos. Abas de movimento com débito e crédito são ignoradas.</p>
+      <p className="text-sm text-muted-foreground">O sistema identifica as abas conforme a opção escolhida. Débito e crédito ficam em branco para preenchimento.</p>
       {(ocupado || mapas.length > 0 || ignoradas.length > 0 || erro || status) &&
         <button type="button" className="text-sm underline" onClick={limpar}>Limpar</button>}
     </div>
@@ -188,9 +209,14 @@ export default function Faturamento() {
     {ignoradas.length > 0 && <aside className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
       <strong>Abas ignoradas</strong>
       <p>{ignoradas.join(", ")}</p>
-      <p className="mt-1">A importação usa somente o mapa de faturamento. A planilha de movimento fica de fora.</p>
+
     </aside>}
 
+    {receitas.length > 1 && <fieldset className={painel}>
+      <legend className="px-1 font-semibold">Escolha a aba de receita</legend>
+      {receitas.map(r => <label className="flex gap-2 text-sm" key={r.aba}><input type="radio" name="receita" checked={receitaSelecionada === r.aba} onChange={() => setReceitaSelecionada(r.aba)} />{r.nome}</label>)}
+    </fieldset>}
+    {receita?.erro && <p role="alert" className="rounded-xl bg-destructive/10 p-4 text-destructive">{receita.erro}</p>}
     {mapas.length > 1 && <fieldset className={painel} disabled={ocupado !== null}>
       <legend className="px-1 font-semibold">Escolha o mapa para baixar</legend>
       {mapas.map(m => <label className="flex gap-2 text-sm" key={m.aba}>
@@ -202,15 +228,15 @@ export default function Faturamento() {
     </fieldset>}
 
     {mapa?.erro && <p role="alert" className="rounded-xl bg-destructive/10 p-4 text-destructive">{mapa.erro}</p>}
-    {mapa?.resultado && <div className={painel}>
-      <h2 className="text-lg font-semibold">{mapa.nome}</h2>
-      <p className="text-sm">{mapa.notas} registro(s) no mapa · {mapa.resultado.pj.length} lançamento(s) para importação.</p>
-      {mapa.resultado.datasAtipicas.length > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">
-        Confira as datas atípicas destacadas no Excel antes de importar. O arquivo preserva as datas originais.
-      </p>}
-      {mapa.resultado.divergencias > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">
-        {mapa.resultado.divergencias} registro(s) com diferença entre o bruto e os valores do mapa. Confira o original.
-      </p>}
+    {((modo === "receita" && receita && !receita.erro) || (modo === "mapa" && mapa?.resultado) ||
+      (modo === "ambos" && mapa?.resultado && receita && !receita.erro)) && <div className={painel}>
+      {mapa?.resultado && modo !== "receita" && <div><h2 className="text-lg font-semibold">{mapa.nome}</h2><p>{mapa.notas} registro(s) no mapa.</p></div>}
+      {receita && modo !== "mapa" && <p>{receita.nome} · {receita.lancamentos.length} lançamento(s) de receita.</p>}
+      {modo === "ambos" && mapa?.resultado && receita && (() => {
+        const c = conciliarReceita(mapa.resultado.pj, receita.lancamentos);
+        return <p className="text-sm">{c.duplicados} correspondência(s) já constam no mapa. {c.revisar} possível(is) repetição(ões) destacada(s) no Excel para conferência.</p>;
+      })()}
+      {mapa?.resultado && modo !== "receita" && mapa.resultado.divergencias > 0 && <p className="text-sm text-amber-700">{mapa.resultado.divergencias} registro(s) com diferença entre o bruto e os valores do mapa. Confira o original.</p>}
       <p className="text-sm text-muted-foreground">Preencha as contas de débito e crédito antes de importar.</p>
       <button type="button" className={botao} disabled={ocupado !== null} onClick={() => void baixar()}>
         {ocupado === "download" ? "Gerando..." : "Baixar importação"}
