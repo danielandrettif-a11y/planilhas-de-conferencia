@@ -2,11 +2,19 @@ import { docNormal, type ReceitaNormalizada } from "./normalizadorFaturamento";
 import type { LancamentoFaturamento } from "./faturamento";
 
 export function transformarReceita(receitas: ReceitaNormalizada[]): LancamentoFaturamento[] {
-  return receitas.map(r => ({
+  return receitas.map(r => {
+    const historicoOriginal = r.historico.trim();
+    const nomeComNota = historicoOriginal.match(/^(.+?)\s+N\s*\.?\s*F\s*[.:\-]?\s*(\d+(?:\s*[/-]\s*\d+)*)\s*\.?$/i);
+    const recebimentoSimples = !r.natureza && nomeComNota && !/^(?:VALOR|VR\.?|ISS|INSS|IRRF?|IRPJ|PIS|COFINS|CSLL|JUROS|TAXA)\b/i.test(historicoOriginal);
+    const historico = recebimentoSimples
+      ? `VALOR RECEBIDO NF ${r.doc} DO CONVÊNIO ${nomeComNota[1].trim().toUpperCase()} REFERENTE SERVIÇOS PRESTADOS.`
+      : r.historico;
+    return {
     data: r.data, valor: r.valor / 100, debito: null, credito: null, doc: r.doc,
-    historico: r.historico, cliente: r.nome, natureza: r.natureza ?? undefined,
+    historico, cliente: r.nome, natureza: r.natureza ?? undefined,
     ...(r.data < 36526 ? { avisoData: `Data atípica na aba ${r.origem.aba}, linha ${r.origem.linha}.` } : {}),
-  }));
+    };
+  });
 }
 
 export function conciliarReceita(mapa: LancamentoFaturamento[], receitas: LancamentoFaturamento[]) {
