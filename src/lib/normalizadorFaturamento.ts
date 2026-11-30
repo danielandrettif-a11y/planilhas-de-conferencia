@@ -1,10 +1,11 @@
 import type {Celula,Linha} from "./faturamento";
 
 export type Origem={aba:number;linha:number};
-export type Natureza="pis"|"csll"|"irf"|"cofins"|"irpj"|"iss"|"taxas"|"juros"|"liquido";
-export const naturezas:readonly Natureza[]=["pis","csll","irf","cofins","irpj","iss","taxas","juros","liquido"];
-export type NotaNormalizada={origem:Origem;nome:string;doc:string;data:number;bruto:number|null;valores:Record<Natureza,number>;lei:number|null};
-export type ReceitaNormalizada={origem:Origem;data:number;doc:string;valor:number;debito:number;credito:number;historico:string;nome:string;natureza:Natureza|null;pfConfirmada:boolean};
+export type Natureza="pis"|"csll"|"irf"|"cofins"|"irpj"|"iss"|"inss"|"taxas"|"juros"|"liquido";
+export const naturezas:readonly Natureza[]=["pis","csll","irf","cofins","irpj","iss","inss","taxas","juros","liquido"];
+type RegistroDatado={origem:Origem;data:number;dataOriginal?:number};
+export type NotaNormalizada=RegistroDatado&{nome:string;doc:string;bruto:number|null;valores:Record<Natureza,number>;lei:number|null};
+export type ReceitaNormalizada=RegistroDatado&{doc:string;valor:number;debito:number;credito:number;historico:string;nome:string;natureza:Natureza|null;pfConfirmada:boolean};
 export type GrupoNormalizado={id:string;rotulo:string;notas:NotaNormalizada[];receitas:ReceitaNormalizada[];abasMapa:number;classificar:boolean;avisos:string[]};
 export type Tratamento={grupos:GrupoNormalizado[];tabelas:{aba:number;tipo:"mapa"|"receita"|"vazia";registros:number}[]};
 
@@ -29,16 +30,18 @@ export function dataSerial(v:Celula,o:Origem,base1904=false):number{
  const t=new Date(Date.UTC(y,m-1,d));if(y>=1900&&y<=9999&&t.getUTCFullYear()===y&&t.getUTCMonth()===m-1&&t.getUTCDate()===d)return (t.getTime()-Date.UTC(1899,11,30))/86400000;
  throw falha(o,"data inválida ou ausente.");
 }
+export const dataISO=(serial:number)=>new Date(Date.UTC(1899,11,30)+serial*86400000).toISOString().slice(0,10);
+export const formatarData=(serial:number)=>dataISO(serial).split("-").reverse().join("/");
 export type CampoMapa=Natureza|"nome"|"doc"|"data"|"bruto"|"lei"|"guiaIss";
 export type CampoReceita="debito"|"credito"|"valor"|"data"|"historico"|"doc";
 export type Mapa<T extends string>=Partial<Record<T,number>>;
 export const mapaAliases:Record<CampoMapa,string[]>={
- nome:["CONVENIO","CONVENIOS","RAZAOSOCIAL","EMPRESA","CLIENTE","NOMECLIENTE","NOME"],
- doc:["NOTA","FISCAL","NOTAFISCAL","NF","NUMERONF","NUMERODANOTA","DOC"],
- bruto:["BRUTODANF","BRUTONF","VALORBRUTO","VRBRUTO","VALORAPRES","APRES","VALORAPRESENTADO","VALORDANF","BRUTO","VALORORIGINAL"],
- data:["DATA","DATACREDITO","DATADOCREDITO","DATAPAGAMENTO","DATADOPAGAMENTO","DATARECEBIMENTO","PAGAMENTO","DIA"],
- irf:["IRF","IRRF"],pis:["PIS"],cofins:["COFINS"],irpj:["IRPJ"],csll:["CSLL"],iss:["ISS","ISSTX","ISSRETIDO"],taxas:["TAXAS","TAXA"],juros:["JUROS","VALORJUROS","JUROSRECEBIDOS"],
- guiaIss:["GUIAISSAPAGAR","GUIAISSAPAG","ISSAPAGAR"],liquido:["LIQREC","LIQUIDORECEBIDO","LIQUIDO","VALORLIQUIDO"],lei:["LEI","LEI10833","TOTALLEI10833","TOTALPCC"]
+ nome:["CONVENIO","CONVENIOS","RAZAOSOCIAL","EMPRESA","CLIENTE","NOMECLIENTE","NOMEDOCLIENTE","NOME","FORNECEDOR","NOMEFORNECEDOR","NOMEDOFORNECEDOR","TOMADOR","TOMADORDOSERVICO","PRESTADOR"],
+ doc:["NOTA","FISCAL","NOTAFISCAL","NF","NFSE","NNF","NDANF","NDANOTA","NNOTAFISCAL","NUMERONF","NUMERODANF","NUMERODANOTA","NUMERODANOTAFISCAL","NUMERONFSE","DOC","DOCUMENTO"],
+ bruto:["BRUTODANF","BRUTONF","VALORBRUTO","VRBRUTO","VLBRUTO","VALORAPRES","APRES","VALORAPRESENTADO","VALORDANF","VALORDANOTA","BRUTO","VALORORIGINAL"],
+ data:["DATA","DATACREDITO","DATADOCREDITO","DATAPAGAMENTO","DATADOPAGAMENTO","DATARECEBIMENTO","DATADERECEBIMENTO","PAGAMENTO","DIA","DATAEMISSAO","DATADEEMISSAO","EMISSAO"],
+ irf:["IRF","IRRF","IRRFRETIDO","VALORIRRF"],pis:["PIS","PISRETIDO","VALORPIS"],cofins:["COFINS","COFINSRETIDO","VALORCOFINS"],irpj:["IRPJ","IRPJRETIDO","VALORIRPJ"],csll:["CSLL","CSLLRETIDA","CSLLRETIDO","VALORCSLL"],iss:["ISS","ISSQN","ISSTX","ISSRETIDO","ISSQNRETIDO","VALORISS"],inss:["INSS","INSSRETIDO","RETENCAOINSS","VALORINSS"],taxas:["TAXAS","TAXA"],juros:["JUROS","VALORJUROS","JUROSRECEBIDOS"],
+ guiaIss:["GUIAISSAPAGAR","GUIAISSAPAG","ISSAPAGAR"],liquido:["LIQREC","LIQUIDORECEBIDO","LIQUIDO","VALORLIQUIDO","VRLIQUIDO","VLLIQUIDO","VALORLIQUIDODANF"],lei:["LEI","LEI10833","TOTALLEI10833","TOTALPCC"]
 };
 export const receitaAliases:Record<CampoReceita,string[]>={debito:["DEB","DEBITO"],credito:["CRED","CREDITO"],valor:["VALOR","VPAGO","VALORPAGO"],data:["DIA","DATA","DATACREDITO"],historico:["COMPLEMENTOHISTORICO","HISTORICO","CONVENIO","CONVENIOS","NOMECONVENIO","NOMEDOCONVENIO"],doc:["DOC","NF","NOTAFISCAL"]};
 function mapear<T extends string>(linhas:Linha[],i:number,altura:number,aliases:Record<T,string[]>):Mapa<T>|null{
@@ -54,18 +57,19 @@ function mapear<T extends string>(linhas:Linha[],i:number,altura:number,aliases:
  }
  return m;
 }
-type CabMapa={inicio:number;fim:number;mapa:Mapa<CampoMapa>};
+type CabMapa={inicio:number;fim:number;mapa:Mapa<CampoMapa>;legado?:boolean};
 type CabReceita={inicio:number;fim:number;mapa:Mapa<CampoReceita>;legado:boolean};
 function detectarMapa(linhas:Linha[],inicio=0,soInicio=false):CabMapa|null{
  for(let i=inicio;i<linhas.length&&(!soInicio||i===inicio);i++)for(const altura of [1,2,3]){
   if(i+altura>linhas.length)continue;
   if(altura>1&&linhas.slice(i,i+altura).some(r=>r.filter(v=>typeof v==="number"||v instanceof Date).length>1))continue;
-  const m=mapear(linhas,i,altura,mapaAliases);if(!m||m.nome===undefined||m.liquido===undefined||!naturezas.some(k=>k!=="liquido"&&m[k]!==undefined))continue;
+  const m=mapear(linhas,i,altura,mapaAliases);if(!m||m.nome===undefined||m.liquido===undefined)continue;
   const r=linhas[i];
-  if(altura===1&&m.nome===0&&m.irf===3&&m.pis===4&&m.cofins===5&&m.irpj===6&&m.csll===7&&m.iss===8&&m.taxas===9&&m.liquido===10&&[1,2,11].every(c=>vazio(r[c]))){m.doc=1;m.bruto=2;m.data=11;}
-  if(m.doc===undefined||m.data===undefined||m.bruto===undefined)continue;
+  const legado=altura===1&&m.nome===0&&m.irf===3&&m.pis===4&&m.cofins===5&&m.irpj===6&&m.csll===7&&m.iss===8&&m.taxas===9&&m.liquido===10&&[1,2,11].every(c=>vazio(r[c]));
+  if(legado){m.doc=1;m.bruto=2;m.data=11;}
+  if(m.doc===undefined||m.data===undefined)continue;
   if(new Set(Object.values(m)).size!==Object.values(m).length)continue;
-  return {inicio:i,fim:i+altura-1,mapa:m};
+  return {inicio:i,fim:i+altura-1,mapa:m,legado};
  }
  return null;
 }
@@ -89,11 +93,20 @@ function detectarReceita(linhas:Linha[]):CabReceita|null{
 export const docValido=(d:string)=>/^(?:\d+(?:\s*[/-]\s*\d+)*|S\/N|S\/NF|C\/NF)$/.test(d);
 export const docNormal=(d:string)=>d.toUpperCase().replace(/\s/g,"").replace(/\d+/g,n=>n.replace(/^0+(?=\d)/,""));
 const camposValores:CampoMapa[]=["bruto",...naturezas,"lei","guiaIss"];
-function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean):NotaNormalizada[]{
+function temNumero(v:Celula,o:Origem):boolean{
+ try{return centavos(v,o)!==0;}catch{return false;}
+}
+function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean,linhaInicial:number,manual?:MapeamentoManual):NotaNormalizada[]{
  const notas:NotaNormalizada[]=[];let b=cab;const acumulados=new Map<CampoMapa,number>();let n=0;
+ const pendentes=new Set<number>();
  const reset=()=>{acumulados.clear();n=0;};
  for(let i=b.fim+1;i<linhas.length;i++){
-  const r=linhas[i],o={aba,linha:i+1};const repetido=detectarMapa(linhas,i,true);if(repetido){b=repetido;i=b.fim;reset();continue;}
+  const r=linhas[i],o={aba,linha:i+1+linhaInicial};
+  const repetido=detectarMapa(linhas,i,true);
+  if(repetido&&(!manual||["nome","doc","data","liquido"].every(k=>repetido.mapa[k as CampoMapa]===b.mapa[k as CampoMapa]))){
+   if(!manual)b=repetido;
+   i=repetido.fim;reset();continue;
+  }
   const m=b.mapa,cel=(k:CampoMapa):Celula=>m[k]===undefined?undefined:r[m[k]!];
   const nome=texto(cel("nome")),doc=texto(cel("doc")).toUpperCase();
   const semId=!doc&&vazio(cel("data"));
@@ -109,12 +122,21 @@ function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean):NotaNor
   if(!nome||!doc||vazio(cel("data")))throw falha(o,"registro incompleto; confira cliente, NF e data.");
   if(!docValido(doc))throw falha(o,"identificação de NF não reconhecida.");
   const conhecidas=new Set(Object.values(m)),ultima=Math.max(...conhecidas);
-  for(let c=0;c<=ultima;c++)if(!conhecidas.has(c)&&typeof r[c]==="number"&&r[c]!==0)throw falha(o,"coluna monetária não reconhecida.");
+  for(const [c,v] of preenchidas){
+   if(conhecidas.has(c)||manual?.ignorarColunas?.includes(c))continue;
+   // A coluna M sem título é auxiliar no modelo legado de posições fixas.
+   if(b.legado&&c>ultima&&c===12&&vazio(linhas[b.fim][c]))continue;
+   if(temNumero(v,o))pendentes.add(c);
+  }
   const data=dataSerial(cel("data"),o,base1904);
   const valores=Object.fromEntries(naturezas.map(k=>[k,centavos(cel(k),o)])) as Record<Natureza,number>;
   const bruto=vazio(cel("bruto"))?null:centavos(cel("bruto"),o),lei=vazio(cel("lei"))?null:centavos(cel("lei"),o);
   for(const k of camposValores)if(!vazio(cel(k)))acumulados.set(k,(acumulados.get(k)??0)+centavos(cel(k),o));
   n++;notas.push({origem:o,nome,doc,data,bruto,valores,lei});
+ }
+ if(pendentes.size){
+  const sugestao=manual??{aba,tipo:"mapa" as const,inicio:cab.fim+2,fim:linhas.length,colunas:cab.mapa};
+  throw new EstruturaDesconhecida(aba,sugestao,[...pendentes].sort((a,b)=>a-b),cab.fim);
  }
  return notas;
 }
@@ -122,21 +144,24 @@ function naturezaHistorico(h:string):Natureza|null{
  const n=h.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
  if(/\bIRPJ\b/.test(n))return "irpj";
  if(/\bI\s*\.?\s*R\s*\.?\s*R?\s*\.?\s*F\b/.test(n))return "irf";
- for(const k of ["cofins","csll","pis","iss","juros","taxas"] as const)if(new RegExp("\\b"+k.toUpperCase()+"\\b").test(n))return k;
+ for(const k of ["cofins","csll","pis","iss","inss","juros","taxas"] as const)if(new RegExp("\\b"+k.toUpperCase()+"\\b").test(n))return k;
  if(/RECEB|CREDIT|QUITAC|ANTEC/.test(n))return "liquido";
  return null;
 }
-function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean):ReceitaNormalizada[]{
+function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean,linhaInicial:number):ReceitaNormalizada[]{
  const registros:ReceitaNormalizada[]=[];let m=cab.mapa;
  for(let i=cab.fim+1;i<linhas.length;i++){
-  const r=linhas[i],o={aba,linha:i+1};
+  const r=linhas[i],o={aba,linha:i+1+linhaInicial};
   const repetido=mapear([r],0,1,receitaAliases);
   if(repetido&&repetido.debito!==undefined&&repetido.credito!==undefined&&repetido.valor!==undefined){if(repetido.data!==undefined&&repetido.historico!==undefined)m=repetido;continue;}
   const cel=(k:CampoReceita)=>m[k]===undefined?undefined:r[m[k]!];
   const d=cel("debito"),c=cel("credito"),v=cel("valor");
   if(r.every(vazio))continue;
   // Resumo fiscal fora da tabela: rótulo textual na primeira coluna e valores auxiliares, sem contas, NF, data válida ou valor de lançamento.
-  if(vazio(d)&&vazio(c)&&vazio(v)&&typeof r[0]==="string"&&/^(?:BASE DE|VALOR DO|VALOR DA|PIS\b|COFINS\b|CSLL\b|IRPJ\b|IRRF?\b|ISS\b|TOTAL\b|APURAC|IMPOSTO|RETEN|DEDU|OBS|SALDO|RECEITA|FATURAMENTO|SIMPLES|ENCERR)/i.test(r[0].trim()))continue;
+  if(vazio(d)&&vazio(c)&&vazio(v)&&vazio(cel("doc"))&&typeof r[0]==="string"){
+   const rotulo=normal(r[0]);
+   if(/^(BASE|VALORDO|VALORDA|VALORRECEBIDO|PIS|COFINS|CSLL|IRPJ|IRF|IRRF|ISS|INSS|TOTAL|APURAC|IMPOSTO|RETEN|DEDU|OBS|SALDO|RECEITA|FATURAMENTO|SIMPLES|ENCERR|EXCLUSAODOISS)/.test(rotulo)||/^.+,\s*\d{1,2}\s+de\s+\p{L}+/iu.test(r[0].trim()))continue;
+  }
   if(!conta(d)&&!conta(c)&&vazio(cel("data"))){if(!vazio(v)&&centavos(v,o)!==0)throw falha(o,"valor sem contas na tabela de receita.");continue;}
   if(!conta(d)||!conta(c))throw falha(o,"conta contábil não reconhecida.");
   const debito=Number(d),credito=Number(c);
@@ -156,19 +181,22 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean):R
  return registros;
 }
 export function localizarCabecalhosNormalizados(a:Linha[],b:Linha[]):[number,number]{const x=detectarReceita(a),y=detectarMapa(b);if(!x||!y)throw new Error("Cabeçalhos não reconhecidos.");return [x.fim,y.fim];}
-export type MapeamentoManual={aba:number;tipo:"mapa"|"receita";inicio:number;fim:number;colunas:Mapa<CampoMapa|CampoReceita>};
+export type MapeamentoManual={aba:number;tipo:"mapa"|"receita";inicio:number;fim:number;colunas:Mapa<CampoMapa|CampoReceita>;ignorarColunas?:number[]};
 export class EstruturaDesconhecida extends Error{
- constructor(public aba:number){super("Aba "+aba+": estrutura não reconhecida; configure o mapeamento de colunas.");}
+ constructor(public aba:number,public sugestao?:MapeamentoManual,public colunasPendentes:number[]=[],public cabecalho?:number){
+  super("Aba "+aba+": "+(sugestao?"confirme as colunas com valores ainda sem destino.":"estrutura não reconhecida; configure o mapeamento de colunas."));
+ }
 }
 export function validarMapeamento(m:MapeamentoManual,linhas:Linha[]):void{
  if(!Number.isInteger(m.inicio)||!Number.isInteger(m.fim)||m.inicio<1||m.fim<m.inicio||m.fim>linhas.length)throw new Error("Informe um intervalo válido de linhas de dados.");
- const obrigatorios=m.tipo==="mapa"?["nome","doc","data","bruto","liquido"]:["debito","credito","valor","data","historico"];
+ const obrigatorios=m.tipo==="mapa"?["nome","doc","data","liquido"]:["debito","credito","valor","data","historico"];
  const permitidos=m.tipo==="mapa"?Object.keys(mapaAliases):Object.keys(receitaAliases);
  const valores=Object.values(m.colunas);
  const largura=linhas.slice(m.inicio-1,m.fim).reduce((max,r)=>Math.max(max,r.length),0);
  if(obrigatorios.some(k=>m.colunas[k as CampoMapa|CampoReceita]===undefined)||Object.keys(m.colunas).some(k=>!permitidos.includes(k))||valores.some(c=>!Number.isInteger(c)||c<0||c>=largura)||new Set(valores).size!==valores.length)throw new Error("Associe os campos obrigatórios a colunas distintas e válidas.");
+ if(m.ignorarColunas?.some(c=>!Number.isInteger(c)||c<0||c>=largura||valores.includes(c)))throw new Error("Selecione para ignorar somente colunas válidas e sem destino.");
 }
-export function normalizarFaturamento(abas:Linha[][],base1904=false,nomes:string[]=[],manuais:MapeamentoManual[]=[]):Tratamento{
+export function normalizarFaturamento(abas:Linha[][],base1904=false,nomes:string[]=[],manuais:MapeamentoManual[]=[],linhasIniciais:number[]=[]):Tratamento{
  if(!abas.length)throw new Error("Envie o modelo com pelo menos uma aba.");
  const tabelas:Tratamento["tabelas"]=[],grupos:GrupoNormalizado[]=[];
  const itens:{aba:number;tipo:"mapa"|"receita";notas:NotaNormalizada[];receitas:ReceitaNormalizada[];legado:boolean}[]=[];
@@ -180,8 +208,8 @@ export function normalizarFaturamento(abas:Linha[][],base1904=false,nomes:string
   const dados=manual?linhas.slice(0,manual.fim):linhas;
   const mapa=manual?(manual.tipo==="mapa"?{inicio:manual.inicio-1,fim:manual.inicio-2,mapa:manual.colunas as Mapa<CampoMapa>}:null):detectarMapa(linhas),receita=manual?(manual.tipo==="receita"?{inicio:manual.inicio-1,fim:manual.inicio-2,mapa:manual.colunas as Mapa<CampoReceita>,legado:false}:null):detectarReceita(linhas);
   if(mapa&&receita)throw new EstruturaDesconhecida(aba);
-  if(mapa){const notas=lerMapa(dados,mapa,aba,base1904);itens.push({aba,tipo:"mapa",notas,receitas:[],legado:false});tabelas.push({aba,tipo:"mapa",registros:notas.length});}
-  else if(receita){const receitas=lerReceita(dados,receita,aba,base1904);itens.push({aba,tipo:"receita",notas:[],receitas,legado:receita.legado});tabelas.push({aba,tipo:"receita",registros:receitas.length});}
+  if(mapa){const notas=lerMapa(dados,mapa,aba,base1904,linhasIniciais[i]??0,manual);itens.push({aba,tipo:"mapa",notas,receitas:[],legado:false});tabelas.push({aba,tipo:"mapa",registros:notas.length});}
+  else if(receita){const receitas=lerReceita(dados,receita,aba,base1904,linhasIniciais[i]??0);itens.push({aba,tipo:"receita",notas:[],receitas,legado:receita.legado});tabelas.push({aba,tipo:"receita",registros:receitas.length});}
   else throw new EstruturaDesconhecida(aba);
  }
  const receitas=itens.filter(i=>i.tipo==="receita");
