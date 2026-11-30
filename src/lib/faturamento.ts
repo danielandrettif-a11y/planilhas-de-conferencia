@@ -18,6 +18,7 @@ const regrasPJ=[
 
 export const localizarCabecalhos=localizarCabecalhosNormalizados;
 export function converterFaturamento(primeira:Linha[],segunda:Linha[],base1904=false):ResultadoFaturamento{
+ localizarCabecalhosNormalizados(primeira,segunda);
  return converterAbasFaturamento([primeira,segunda],base1904);
 }
 export function converterAbasFaturamento(abas:Linha[][],base1904=false):ResultadoFaturamento{
