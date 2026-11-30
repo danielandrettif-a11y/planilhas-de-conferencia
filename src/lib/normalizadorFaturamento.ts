@@ -1,0 +1,185 @@
+import type {Celula,Linha} from "./faturamento";
+
+export type Origem={aba:number;linha:number};
+export type Natureza="pis"|"csll"|"irf"|"cofins"|"irpj"|"iss"|"taxas"|"juros"|"liquido";
+export const naturezas:readonly Natureza[]=["pis","csll","irf","cofins","irpj","iss","taxas","juros","liquido"];
+export type NotaNormalizada={origem:Origem;nome:string;doc:string;data:number;bruto:number|null;valores:Record<Natureza,number>;lei:number|null};
+export type ReceitaNormalizada={origem:Origem;data:number;doc:string;valor:number;debito:number;credito:number;historico:string;nome:string;natureza:Natureza|null;pfConfirmada:boolean};
+export type GrupoNormalizado={id:string;rotulo:string;notas:NotaNormalizada[];receitas:ReceitaNormalizada[];abasMapa:number;classificar:boolean;avisos:string[]};
+export type Tratamento={grupos:GrupoNormalizado[];tabelas:{aba:number;tipo:"mapa"|"receita"|"vazia";registros:number}[]};
+
+export const texto=(v:Celula)=>String(v??"").trim();
+export const normal=(v:Celula)=>texto(v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+const vazio=(v:Celula)=>texto(v)==="";
+const falha=(o:Origem,m:string)=>new Error("Aba "+o.aba+", linha "+o.linha+": "+m);
+export function centavos(v:Celula,o:Origem):number{
+ if(vazio(v))return 0;
+ let n:number;
+ if(typeof v==="number")n=v;
+ else{const s=texto(v).replace(/^R\$\s*/,"").replace(/\s/g,"");if(!/^[+-]?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?$/.test(s))throw falha(o,"valor monetário inválido.");n=Number(s.replace(/\./g,"").replace(",","."));}
+ const c=Math.sign(n)*Math.round((Math.abs(n)+Number.EPSILON)*100);
+ if(!Number.isSafeInteger(c))throw falha(o,"valor monetário inválido.");
+ return c;
+}
+export function dataSerial(v:Celula,o:Origem,base1904=false):number{
+ if(typeof v==="number"&&Number.isFinite(v)){const n=Math.floor(v)+(base1904?1462:0);if(n>=61&&n<=2958465)return n;}
+ let y=0,m=0,d=0;
+ if(v instanceof Date){y=v.getUTCFullYear();m=v.getUTCMonth()+1;d=v.getUTCDate();}
+ else{const s=texto(v).replace(/\.$/,""),br=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/),iso=s.match(/^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/);if(br){d=+br[1];m=+br[2];y=+br[3];}if(iso){y=+iso[1];m=+iso[2];d=+iso[3];}}
+ const t=new Date(Date.UTC(y,m-1,d));if(y>=1900&&y<=9999&&t.getUTCFullYear()===y&&t.getUTCMonth()===m-1&&t.getUTCDate()===d)return (t.getTime()-Date.UTC(1899,11,30))/86400000;
+ throw falha(o,"data inválida ou ausente.");
+}
+type CampoMapa=Natureza|"nome"|"doc"|"data"|"bruto"|"lei"|"guiaIss";
+type CampoReceita="debito"|"credito"|"valor"|"data"|"historico"|"doc";
+type Mapa<T extends string>=Partial<Record<T,number>>;
+const mapaAliases:Record<CampoMapa,string[]>={
+ nome:["CONVENIO","CONVENIOS","RAZAOSOCIAL","EMPRESA","CLIENTE","NOMECLIENTE","NOME"],
+ doc:["NOTA","FISCAL","NOTAFISCAL","NF","NUMERONF","NUMERODANOTA","DOC"],
+ bruto:["BRUTODANF","BRUTONF","VALORBRUTO","VRBRUTO","VALORAPRES","APRES","VALORAPRESENTADO","VALORDANF","BRUTO","VALORORIGINAL"],
+ data:["DATA","DATACREDITO","DATADOCREDITO","DATAPAGAMENTO","DATADOPAGAMENTO","DATARECEBIMENTO","PAGAMENTO","DIA"],
+ irf:["IRF","IRRF"],pis:["PIS"],cofins:["COFINS"],irpj:["IRPJ"],csll:["CSLL"],iss:["ISS","ISSTX","ISSRETIDO"],taxas:["TAXAS","TAXA"],juros:["JUROS","VALORJUROS","JUROSRECEBIDOS"],
+ guiaIss:["GUIAISSAPAGAR","GUIAISSAPAG","ISSAPAGAR"],liquido:["LIQREC","LIQUIDORECEBIDO","LIQUIDO","VALORLIQUIDO"],lei:["LEI","LEI10833","TOTALLEI10833","TOTALPCC"]
+};
+const receitaAliases:Record<CampoReceita,string[]>={debito:["DEB","DEBITO"],credito:["CRED","CREDITO"],valor:["VALOR","VPAGO","VALORPAGO"],data:["DIA","DATA","DATACREDITO"],historico:["COMPLEMENTOHISTORICO","HISTORICO","CONVENIO","CONVENIOS","NOMECONVENIO","NOMEDOCONVENIO"],doc:["DOC","NF","NOTAFISCAL"]};
+function mapear<T extends string>(linhas:Linha[],i:number,altura:number,aliases:Record<T,string[]>):Mapa<T>|null{
+ const m:Mapa<T>={};const trecho=linhas.slice(i,i+altura);
+ const largura=Math.max(0,...trecho.map(r=>r.length));
+ for(let c=0;c<largura;c++){
+  const p=trecho.map(r=>normal(r[c])).filter(Boolean);
+  const chaves=Object.keys(aliases) as T[];
+  const juntas=chaves.filter(k=>aliases[k].includes(p.join("")));
+  const candidatos=juntas.length?juntas:chaves.filter(k=>p.some(v=>aliases[k].includes(v)));
+  if(candidatos.length>1)return null;
+  if(candidatos.length){const k=candidatos[0];if(m[k]!==undefined)return null;m[k]=c;}
+ }
+ return m;
+}
+type CabMapa={inicio:number;fim:number;mapa:Mapa<CampoMapa>};
+type CabReceita={inicio:number;fim:number;mapa:Mapa<CampoReceita>;legado:boolean};
+function detectarMapa(linhas:Linha[],inicio=0,soInicio=false):CabMapa|null{
+ for(let i=inicio;i<linhas.length&&(!soInicio||i===inicio);i++)for(const altura of [1,2,3]){
+  if(i+altura>linhas.length)continue;
+  if(altura>1&&linhas.slice(i,i+altura).some(r=>r.filter(v=>typeof v==="number"||v instanceof Date).length>1))continue;
+  const m=mapear(linhas,i,altura,mapaAliases);if(!m||m.nome===undefined||m.liquido===undefined||!naturezas.some(k=>k!=="liquido"&&m[k]!==undefined))continue;
+  const r=linhas[i];
+  if(altura===1&&m.nome===0&&m.irf===3&&m.pis===4&&m.cofins===5&&m.irpj===6&&m.csll===7&&m.iss===8&&m.taxas===9&&m.liquido===10&&[1,2,11].every(c=>vazio(r[c]))){m.doc=1;m.bruto=2;m.data=11;}
+  if(m.doc===undefined||m.data===undefined||m.bruto===undefined)continue;
+  if(new Set(Object.values(m)).size!==Object.values(m).length)continue;
+  return {inicio:i,fim:i+altura-1,mapa:m};
+ }
+ return null;
+}
+function conta(v:Celula):boolean{return /^\d+$/.test(texto(v))&&Number(v)>0&&Number.isSafeInteger(Number(v));}
+function detectarReceita(linhas:Linha[]):CabReceita|null{
+ for(let i=0;i<linhas.length;i++){
+  const m=mapear(linhas,i,1,receitaAliases);
+  if(m&&m.debito!==undefined&&m.credito!==undefined&&m.valor!==undefined){
+   const legado=m.debito===0&&m.credito===1&&m.valor===2&&m.data===3&&m.historico===4;
+   // Tabelas com títulos parciais só aceitam a posição omitida quando o restante do esquema coincide.
+   if(m.debito===1&&m.credito===2&&m.valor===4&&m.doc===3&&m.historico===5&&vazio(linhas[i][0]))m.data=0;
+   if(m.debito===1&&m.credito===2&&m.valor===3&&m.doc===0&&m.data===4&&vazio(linhas[i][5]))m.historico=5;
+   if(m.data!==undefined&&m.historico!==undefined)return {inicio:i,fim:i,mapa:m,legado:legado||m.doc===undefined};
+  }
+ }
+ // Estrutura sem cabeçalho: exige pelo menos dois registros consecutivos com data, contas, valor e histórico.
+ const valido=(r:Linha)=>{try{return conta(r[1])&&conta(r[2])&&typeof r[4]==="number"&&r[4]!==0&&typeof r[5]==="string"&&!!dataSerial(r[0],{aba:0,linha:0});}catch{return false;}};
+ for(let i=0;i+1<linhas.length;i++)if(valido(linhas[i])&&valido(linhas[i+1]))return {inicio:i,fim:i-1,mapa:{data:0,debito:1,credito:2,doc:3,valor:4,historico:5},legado:false};
+ return null;
+}
+export const docValido=(d:string)=>/^(?:\d+(?:\s*[/-]\s*\d+)*|S\/N|S\/NF|C\/NF)$/.test(d);
+export const docNormal=(d:string)=>d.toUpperCase().replace(/\s/g,"").replace(/\d+/g,n=>n.replace(/^0+(?=\d)/,""));
+const camposValores:CampoMapa[]=["bruto",...naturezas,"lei","guiaIss"];
+function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean):NotaNormalizada[]{
+ const notas:NotaNormalizada[]=[];let b=cab;const acumulados=new Map<CampoMapa,number>();let n=0;
+ const reset=()=>{acumulados.clear();n=0;};
+ for(let i=b.fim+1;i<linhas.length;i++){
+  const r=linhas[i],o={aba,linha:i+1};const repetido=detectarMapa(linhas,i,true);if(repetido){b=repetido;i=b.fim;reset();continue;}
+  const m=b.mapa,cel=(k:CampoMapa):Celula=>m[k]===undefined?undefined:r[m[k]!];
+  const nome=texto(cel("nome")),doc=texto(cel("doc")).toUpperCase();
+  const semId=!doc&&vazio(cel("data"));
+  if(semId&&/^(VALORGERAL|TOTAL|TOTALGERAL|SUBTOTAL)$/.test(normal(nome))){reset();continue;}
+  const preenchidas=Array.from(r.entries()).filter(([,v])=>!vazio(v));
+  if(!preenchidas.length)continue;
+  const parciais:Partial<Record<CampoMapa,string[]>>={data:["CREDITO"],bruto:["APRES","VALOR"]};
+  if(preenchidas.length>=3&&preenchidas.every(([c,v])=>{const k=(Object.keys(m) as CampoMapa[]).find(k=>m[k]===c);return k!==undefined&&(mapaAliases[k].includes(normal(v))||(parciais[k]??[]).includes(normal(v)));})&&normal(cel("doc"))==="NF"&&mapaAliases.liquido.includes(normal(cel("liquido")))){reset();continue;}
+  if(!nome&&semId&&n){const ks=camposValores.filter(k=>!vazio(cel(k)));const cols=new Set(ks.map(k=>m[k]));if(ks.length>=2&&preenchidas.every(([c])=>cols.has(c))&&ks.every(k=>Math.abs(centavos(cel(k),o)-(acumulados.get(k)??0))<=n)){reset();continue;}}
+  if(semId&&camposValores.every(k=>vazio(cel(k))||centavos(cel(k),o)===0))continue;
+  // Resumo auxiliar do modelo antigo, sem identificação nem valores nas colunas monetárias mapeadas.
+  if(!nome&&vazio(cel("data"))&&naturezas.every(k=>vazio(cel(k)))&&normal(cel("doc"))==="RESUMO")continue;
+  if(!nome||!doc||vazio(cel("data")))throw falha(o,"registro incompleto; confira cliente, NF e data.");
+  if(!docValido(doc))throw falha(o,"identificação de NF não reconhecida.");
+  const conhecidas=new Set(Object.values(m)),ultima=Math.max(...conhecidas);
+  for(let c=0;c<=ultima;c++)if(!conhecidas.has(c)&&typeof r[c]==="number"&&r[c]!==0)throw falha(o,"coluna monetária não reconhecida.");
+  const data=dataSerial(cel("data"),o,base1904);
+  const valores=Object.fromEntries(naturezas.map(k=>[k,centavos(cel(k),o)])) as Record<Natureza,number>;
+  const bruto=vazio(cel("bruto"))?null:centavos(cel("bruto"),o),lei=vazio(cel("lei"))?null:centavos(cel("lei"),o);
+  for(const k of camposValores)if(!vazio(cel(k)))acumulados.set(k,(acumulados.get(k)??0)+centavos(cel(k),o));
+  n++;notas.push({origem:o,nome,doc,data,bruto,valores,lei});
+ }
+ return notas;
+}
+function naturezaHistorico(h:string):Natureza|null{
+ const n=h.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
+ if(/\bIRPJ\b/.test(n))return "irpj";
+ if(/\bI\s*\.?\s*R\s*\.?\s*R?\s*\.?\s*F\b/.test(n))return "irf";
+ for(const k of ["cofins","csll","pis","iss","juros","taxas"] as const)if(new RegExp("\\b"+k.toUpperCase()+"\\b").test(n))return k;
+ if(/RECEB|CREDIT|QUITAC|ANTEC/.test(n))return "liquido";
+ return null;
+}
+function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean):ReceitaNormalizada[]{
+ const registros:ReceitaNormalizada[]=[];let m=cab.mapa;
+ for(let i=cab.fim+1;i<linhas.length;i++){
+  const r=linhas[i],o={aba,linha:i+1};
+  const repetido=mapear([r],0,1,receitaAliases);
+  if(repetido&&repetido.debito!==undefined&&repetido.credito!==undefined&&repetido.valor!==undefined){if(repetido.data!==undefined&&repetido.historico!==undefined)m=repetido;continue;}
+  const cel=(k:CampoReceita)=>m[k]===undefined?undefined:r[m[k]!];
+  const d=cel("debito"),c=cel("credito"),v=cel("valor");
+  if(vazio(d)&&vazio(c)){if(!vazio(v)&&typeof v==="number"&&v!==0)throw falha(o,"valor sem contas na tabela de receita.");continue;}
+  if(!conta(d)||!conta(c))throw falha(o,"conta contábil não reconhecida.");
+  const debito=Number(d),credito=Number(c);
+  // No modelo antigo, somente PF e os recebimentos adicionais previamente aprovados são elegíveis.
+  if(cab.legado&&(debito!==42||![232,1715].includes(credito)))continue;
+  const valor=centavos(v,o);if(!valor)continue;
+  const historico=texto(cel("historico"));if(!historico)throw falha(o,"histórico ausente.");
+  const h=historico.replace(/^VALOR RECEBIDO PESSOA F[IÍ]SICA\s+/i,"");
+  const match=h.match(/^(.+?)\s+N\s*\.?\s*F\s*[.:\-]?\s*(\d+(?:\s*[/-]\s*\d+)*)\s*\.?$/i);
+  const doc=texto(cel("doc")).toUpperCase()||match?.[2]||"";
+  const nome=match?.[1]?.trim()??h.replace(/^(?:VR\.?|VALOR)\s*(?:RECEBIDO|RECEBITO|CREDITADO)\s*(?:DE|CONVÊNIO\s*=)?\s*/i,"").trim();
+  const pfConfirmada=debito===42&&credito===232&&!!match&&!/TOTAL|GISS/i.test(h);
+  if(cab.legado&&credito===232&&!pfConfirmada)throw falha(o,"nome ou NF da pessoa física não reconhecido.");
+  registros.push({origem:o,data:dataSerial(cel("data"),o,base1904),doc,valor,debito,credito,historico,nome,natureza:naturezaHistorico(h),pfConfirmada});
+ }
+ return registros;
+}
+export function localizarCabecalhosNormalizados(a:Linha[],b:Linha[]):[number,number]{const x=detectarReceita(a),y=detectarMapa(b);if(!x||!y)throw new Error("Cabeçalhos não reconhecidos.");return [x.fim,y.fim];}
+export function normalizarFaturamento(abas:Linha[][],base1904=false,nomes:string[]=[]):Tratamento{
+ if(!abas.length)throw new Error("Envie o modelo com pelo menos uma aba.");
+ const tabelas:Tratamento["tabelas"]=[],grupos:GrupoNormalizado[]=[];
+ const itens:{aba:number;tipo:"mapa"|"receita";notas:NotaNormalizada[];receitas:ReceitaNormalizada[];legado:boolean}[]=[];
+ for(let i=0;i<abas.length;i++){
+  const linhas=abas[i],aba=i+1;
+  if(linhas.every(r=>r.every(vazio))){tabelas.push({aba,tipo:"vazia",registros:0});continue;}
+  const mapa=detectarMapa(linhas),receita=detectarReceita(linhas);
+  if(mapa&&receita)throw new Error("Aba "+aba+": estrutura ambígua; revise a separação das tabelas.");
+  if(mapa){const notas=lerMapa(linhas,mapa,aba,base1904);itens.push({aba,tipo:"mapa",notas,receitas:[],legado:false});tabelas.push({aba,tipo:"mapa",registros:notas.length});}
+  else if(receita){const receitas=lerReceita(linhas,receita,aba,base1904);itens.push({aba,tipo:"receita",notas:[],receitas,legado:receita.legado});tabelas.push({aba,tipo:"receita",registros:receitas.length});}
+  else throw new Error("Aba "+aba+": estrutura não reconhecida; nenhum dado será importado automaticamente.");
+ }
+ const receitas=itens.filter(i=>i.tipo==="receita");
+ const criar=(id:string,rotulo:string,lista:typeof itens)=>{const mapas=lista.filter(i=>i.tipo==="mapa");if(!mapas.length)throw new Error("Aba "+lista[0].aba+": receita sem mapa associado.");grupos.push({id,rotulo,notas:mapas.flatMap(i=>i.notas),receitas:lista.flatMap(i=>i.receitas),abasMapa:mapas.length,classificar:mapas.length>=2,avisos:[]});};
+ if(receitas.length<=1){if(!itens.length)throw new Error("Nenhum lançamento identificado.");criar("unico","Faturamento",itens);}
+ else{
+  // Arquivos com várias receitas: associação explícita pelo sufixo do nome da aba, nunca por NF global.
+  const chave=(n:string)=>normal(n.replace(/^\s*(?:RECEITA|MAPA)\s*[-_ ]*/i,""));
+  const usados=new Set<number>();
+  for(const rec of receitas){
+   const nome=nomes[rec.aba-1]??"",k=chave(nome);
+   if(!/^RECEITA\b/i.test(nome)||!k)throw new Error("Aba "+rec.aba+": não foi possível associar a receita à empresa.");
+   const mapas=itens.filter(i=>i.tipo==="mapa"&&/^MAPA\b/i.test(nomes[i.aba-1]??"")&&chave(nomes[i.aba-1]??"")===k);
+   if(mapas.length!==1||mapas.some(i=>usados.has(i.aba)))throw new Error("Aba "+rec.aba+": associação Receita/Mapa ambígua ou ausente.");
+   usados.add(mapas[0].aba);criar("grupo-"+rec.aba,nome.replace(/^\s*RECEITA\s*[-_ ]*/i,""),[rec,...mapas]);
+  }
+  if(itens.some(i=>i.tipo==="mapa"&&!usados.has(i.aba)))throw new Error("Aba "+itens.find(i=>i.tipo==="mapa"&&!usados.has(i.aba))!.aba+": mapa sem receita associada.");
+ }
+ return {grupos,tabelas};
+}
