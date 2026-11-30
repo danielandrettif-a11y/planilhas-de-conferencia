@@ -1,7 +1,7 @@
-import {normalizarFaturamento,localizarCabecalhosNormalizados,naturezas,docNormal,type GrupoNormalizado,type NotaNormalizada,type Natureza,type Origem} from "./normalizadorFaturamento";
+import {normalizarFaturamento,localizarCabecalhosNormalizados,naturezas,docNormal,dataISO,formatarData,type GrupoNormalizado,type NotaNormalizada,type Natureza,type ReceitaNormalizada} from "./normalizadorFaturamento";
 export type Celula = string | number | Date | null | undefined;
 export type Linha = Celula[];
-export type LancamentoFaturamento = {data:number; valor:number; debito:number|null; credito:number|null; doc:string; historico:string; avisoData?:string; avisoRevisao?:string; cliente?:string; natureza?:string};
+export type LancamentoFaturamento = {data:number; valor:number; debito:number|null; credito:number|null; doc:string; historico:string; avisoData?:string; dataOriginal?:number; avisoRevisao?:string; cliente?:string; natureza?:string};
 export type ResultadoFaturamento = {pf:LancamentoFaturamento[]; pj:LancamentoFaturamento[]; divergencias:number; datasAtipicas:string[]; abasPJ:number; duplicadosPrimeira:number; adicionaisPrimeira:number};
 
 const regrasPJ=[
@@ -11,6 +11,7 @@ const regrasPJ=[
   {chave:"cofins",prefixo:"VALOR DO COFINS A COMPENSAR – LEI 10833"},
   {chave:"irpj",prefixo:"VALOR I.R.R.F. RETIDO NA FONTE"},
   {chave:"iss",prefixo:"VALOR DO I.S.S. Á RECUPERAR"},
+  {chave:"inss",prefixo:"VALOR DO INSS RETIDO"},
   {chave:"taxas",prefixo:"VALOR REFERENTE TAXAS"},
   {chave:"juros",prefixo:"VALOR RECEBIDO DE JUROS"},
   {chave:"liquido",prefixo:"VALOR RECEBIDO"},
@@ -27,14 +28,15 @@ export function converterAbasFaturamento(abas:Linha[][],base1904=false):Resultad
  return converterGrupoFaturamento(t.grupos[0]);
 }
 const nomeComparavel=(v:string)=>v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().split(/[^A-Z0-9]+/).filter(t=>t&&!["DE","DA","DO","DAS","DOS"].includes(t)).join("");
-export function converterGrupoFaturamento(g:GrupoNormalizado):ResultadoFaturamento{
+export function converterGrupoFaturamento(g:GrupoNormalizado,competencia?:string):ResultadoFaturamento{
  const pf:LancamentoFaturamento[]=[],pj:LancamentoFaturamento[]=[];
  const datasAtipicas:string[]=[];let divergencias=0,duplicadosPrimeira=0,adicionaisPrimeira=0;
  const candidatos:{nota:NotaNormalizada;natureza:Natureza;valor:number;usado:boolean}[]=[];
- const avisoData=(data:number,o:Origem)=>{
-  if(data>=36526)return {};
+ const avisoData=({data,origem:o,dataOriginal}:NotaNormalizada|ReceitaNormalizada)=>{
+  if(dataOriginal!==undefined)return {dataOriginal};
+  if(competencia?dataISO(data).startsWith(competencia+"-"):data>=36526)return {};
   const local="Aba "+o.aba+", linha "+o.linha;if(!datasAtipicas.includes(local))datasAtipicas.push(local);
-  return {avisoData:"Data atípica — confira "+local+" do arquivo original."};
+  return {avisoData:(competencia?"Data original fora da competência: "+formatarData(data)+". ":"Data atípica. ")+"Confira "+local+" do arquivo original."};
  };
  for(const n of g.notas){
   const soma=naturezas.reduce((s,k)=>s+(k==="juros"?-n.valores[k]:n.valores[k]),0);
@@ -44,7 +46,7 @@ export function converterGrupoFaturamento(g:GrupoNormalizado):ResultadoFaturamen
    const valor=n.valores[regra.chave];if(!valor)continue;
    candidatos.push({nota:n,natureza:regra.chave,valor,usado:false});
    const doc=/^\d/.test(n.doc)?"NF "+n.doc:n.doc;
-   pj.push({data:n.data,valor:valor/100,debito:null,credito:null,doc:n.doc,cliente:n.nome,natureza:regra.chave,historico:regra.prefixo+" "+doc+" DO CONVÊNIO "+n.nome.toUpperCase()+" REFERENTE SERVIÇOS PRESTADOS.",...avisoData(n.data,n.origem)});
+   pj.push({data:n.data,valor:valor/100,debito:null,credito:null,doc:n.doc,cliente:n.nome,natureza:regra.chave,historico:regra.prefixo+" "+doc+" DO CONVÊNIO "+n.nome.toUpperCase()+" REFERENTE SERVIÇOS PRESTADOS.",...avisoData(n)});
   }
  }
  for(const p of g.receitas){
@@ -55,10 +57,10 @@ export function converterGrupoFaturamento(g:GrupoNormalizado):ResultadoFaturamen
   )&&(p.natureza===null||p.natureza===c.natureza||(!p.pfConfirmada&&p.natureza==="liquido"&&c.natureza==="juros")));
   if(!p.pfConfirmada&&encontrados.length===1){encontrados[0].usado=true;duplicadosPrimeira++;continue;}
   if(p.pfConfirmada){
-   pf.push({data:p.data,valor:p.valor/100,debito:42,credito:232,doc:p.doc,historico:"VALOR RECEBIDO PESSOA FISICA "+p.nome.toUpperCase()+" NF "+p.doc,...avisoData(p.data,p.origem)});
+   pf.push({data:p.data,valor:p.valor/100,debito:42,credito:232,doc:p.doc,historico:"VALOR RECEBIDO PESSOA FISICA "+p.nome.toUpperCase()+" NF "+p.doc,...avisoData(p)});
   }else{
    adicionaisPrimeira++;
-   pj.push({data:p.data,valor:p.valor/100,debito:null,credito:null,doc:p.doc,historico:p.historico,avisoRevisao:"Aba "+p.origem.aba+", linha "+p.origem.linha+": "+(encontrados.length?"mais de uma correspondência possível":"sem correspondência individual confirmada")+"; confira se o valor já está incluído em outro lançamento ou total.",...avisoData(p.data,p.origem)});
+   pj.push({data:p.data,valor:p.valor/100,debito:null,credito:null,doc:p.doc,historico:p.historico,avisoRevisao:"Aba "+p.origem.aba+", linha "+p.origem.linha+": "+(encontrados.length?"mais de uma correspondência possível":"sem correspondência individual confirmada")+"; confira se o valor já está incluído em outro lançamento ou total.",...avisoData(p)});
   }
  }
  if(!pf.length&&!pj.length)throw new Error("Nenhum lançamento identificado.");
