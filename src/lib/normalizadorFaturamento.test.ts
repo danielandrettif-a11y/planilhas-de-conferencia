@@ -1,0 +1,27 @@
+import {describe,it,expect} from "vitest";
+import {normalizarFaturamento,EstruturaDesconhecida,type MapeamentoManual} from "./normalizadorFaturamento";
+import {converterGrupoFaturamento,type Linha} from "./faturamento";
+import {exportarPerfil,lerPerfil} from "./perfisFaturamento";
+const mapa:Linha[]=[["CONVENIOS","NF","DATA CREDITO","BRUTO","IRF","PIS","LIQ.REC"],["CLIENTE FICTICIO",1,"2026-10-02",100,2,3,95]];
+describe("Normalizador de faturamento",()=>{
+ it("separa três empresas com estruturas de receita diferentes",()=>{
+ const receitas:Linha[][]=[
+ [["DOC","DÉB.","CRÉD.","VALOR","DIA"],[1,42,1715,95,"2026-10-02","VR RECEBIDO CLIENTE FICTICIO"]],
+ [["","DÉB","CRÉD","N.F","V. PAGO","NOME CONVÊNIO"],["2026-10-02",42,1715,1,95,"VR RECEBIDO CLIENTE FICTICIO"],["2026-10-02",42,100,1,3,"PIS A COMPENSAR"]],
+ [["2026-10-02",42,1715,1,95,"VR RECEBIDO CLIENTE FICTICIO"],["2026-10-02",42,100,1,2,"IRRF"]]
+ ];
+ const t=normalizarFaturamento(receitas.flatMap(r=>[r,mapa]),false,["RECEITA A","MAPA A","RECEITA B","MAPA B","RECEITA C","MAPA C"]);
+ expect(t.grupos).toHaveLength(3);
+ expect(t.grupos.map(g=>g.notas.length)).toEqual([1,1,1]);
+ expect(t.grupos.map(g=>converterGrupoFaturamento(g).duplicadosPrimeira)).toEqual([1,2,2]);
+ });
+ it("permite mapear formato desconhecido e recusa colunas repetidas",()=>{
+ const linhas:Linha[]=[["X","Y","Z","W","Q"],["CLIENTE FICTICIO",1,"2026-10-02",100,100]];
+ expect(()=>normalizarFaturamento([linhas])).toThrow(EstruturaDesconhecida);
+ const m:MapeamentoManual={aba:1,tipo:"mapa",inicio:2,fim:2,colunas:{nome:0,doc:1,data:2,bruto:3,liquido:4}};
+ expect(converterGrupoFaturamento(normalizarFaturamento([linhas],false,[],[m]).grupos[0]).pj[0].valor).toBe(100);
+ expect(()=>normalizarFaturamento([linhas],false,[],[{...m,colunas:{...m.colunas,liquido:3}}])).toThrow();
+ expect(lerPerfil(exportarPerfil([m]))).toEqual([m]);
+ expect(()=>lerPerfil('{"versao":1,"mapeamentos":[{"aba":1,"tipo":"mapa","inicio":2,"fim":4,"colunas":{"cliente":"texto"}}]}')).toThrow();
+ });
+});
