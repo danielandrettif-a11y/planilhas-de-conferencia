@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {normalizarFaturamento,identificarReceitasFaturamento,EstruturaDesconhecida,type MapeamentoManual} from "./normalizadorFaturamento";
+import {normalizarFaturamento,identificarReceitasFaturamento,identificarMapasFaturamento,EstruturaDesconhecida,type MapeamentoManual} from "./normalizadorFaturamento";
 import {converterGrupoFaturamento,type Linha} from "./faturamento";
 import {exportarPerfil,lerPerfil} from "./perfisFaturamento";
 const mapa:Linha[]=[["CONVENIOS","NF","DATA CREDITO","BRUTO","IRF","PIS","LIQ.REC"],["CLIENTE FICTICIO",1,"2026-10-02",100,2,3,95]];
@@ -51,4 +51,33 @@ it("ignora rodapé de cidade na coluna de valor e preserva a validação de lan�
  expect(resultado.receitas).toHaveLength(1);
  const invalida=[...linhas,[28,1715,"valor inválido","2026-10-02","RECEBIMENTO FICTÍCIO NF 124"]];
  expect(identificarReceitasFaturamento([invalida],false,[0])[0].erro).toContain("valor monetário inválido");
+});
+
+it("reconhece receita com cabeçalhos repetidos e resumo sem gerar lançamentos extras",()=>{
+ const linhas:Linha[]=[
+  ["DATA","DÉB.","CRÉD.","NF","VR.PAGO","NOME CONVÊNIO"],
+  ["01/10/2026",42,231,1,95,"VR RECEBIDO CLIENTE EXEMPLO"],
+  ["EMPRESA EXEMPLO"],
+  ["RECEBIMENTOS DO MÊS DE OUTUBRO"],
+  ["DATA","DÉB.","CRÉD.","NF","VR.PAGO","NOME CONVÊNIO"],
+  ["02/10/2026",42,231,"",42,"Valor Creditado PIX EXEMPLO"],
+  ["TOTAL DA RECEITA",null,null,null,137],
+ ];
+ const r=identificarReceitasFaturamento([linhas],false,[0])[0];
+ expect(r.erro).toBe("");
+ expect(r.receitas.map(x=>x.valor)).toEqual([9500,4200]);
+});
+
+it("preserva NF ausente no mapa com subtotal e cabeçalho repetido",()=>{
+ const linhas:Linha[]=[
+  ["CONVENIOS","DATA","NF","VALOR","","DESCONTOS"],
+  ["","CREDITO","","APRES.","IRF","PIS","COFINS","IRPJ","CSLL","ISS/TX","","LIQ.REC"],
+  ["CLIENTE EXEMPLO","01/10/2026",123,100,0,0,0,0,0,5,0,95],
+  [null,null,null,100,0,0,0,0,0,5,0,95],
+  ["","CREDITO","NF","APRES.","IRF","PIS","COFINS","IRPJ","CSLL","ISS/TX","GLOSA","LIQ.REC"],
+  ["OUTRO EXEMPLO","02/10/2026","-",200,0,0,0,0,0,10,0,190],
+ ];
+ const resultado=identificarMapasFaturamento([linhas],false,[0])[0];
+ expect(resultado.erro).toBe("");
+ expect(resultado.notas.map(n=>n.doc)).toEqual(["123",""]);
 });

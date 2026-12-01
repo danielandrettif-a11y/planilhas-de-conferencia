@@ -10,6 +10,7 @@ type Mapa = {
   aba: number;
   nome: string;
   notas: number;
+  semNota?: number;
   erro: string;
   resultado: ResultadoFaturamento | null;
 };
@@ -102,7 +103,7 @@ export default function Faturamento() {
           const resultado = converterGrupoFaturamento({
             id: String(aba), rotulo: nome, notas, receitas: [], abasMapa: 1, classificar: false, avisos: [],
           });
-          return { aba, nome, notas: notas.length, erro: "", resultado };
+          return { aba, nome, notas: notas.length, semNota: notas.filter(n => !n.doc).length, erro: "", resultado };
         } catch (e) {
           return { aba, nome, notas: notas.length, resultado: null, erro: e instanceof Error ? e.message : "Não foi possível gerar lançamentos." };
         }
@@ -123,6 +124,8 @@ export default function Faturamento() {
     const lancamentosMapa = modo === "receita" ? [] : mapa!.resultado!.pj;
     const conciliacao = modo === "ambos" ? conciliarReceita(lancamentosMapa, receita!.lancamentos) : null;
     const lancamentosReceita = modo === "mapa" ? [] : conciliacao?.restantes ?? receita!.lancamentos;
+    const particulares = lancamentosReceita.filter(l => /\b(?:PIX|PARTICULAR)\b/i.test(l.historico));
+    const outrasReceitas = lancamentosReceita.filter(l => !/\b(?:PIX|PARTICULAR)\b/i.test(l.historico));
     const atual = ++versao.current;
     setOcupado("download");
     setErro("");
@@ -135,9 +138,10 @@ export default function Faturamento() {
       const wb = new ExcelJS.Workbook();
       const sh = wb.addWorksheet("Planilha1");
       sh.addRow(["DATA", "VALOR", "DEBITO", "CREDITO", "Doc", "HISTORICO"]);
-      const lancamentos = [...lancamentosMapa, ...lancamentosReceita];
+      const lancamentos = [...lancamentosMapa, ...outrasReceitas, ...particulares];
       for (const [indice, { data, valor, doc, historico, avisoData, avisoRevisao }] of lancamentos.entries()) {
-        if (modo === "ambos" && lancamentosMapa.length && lancamentosReceita.length && indice === lancamentosMapa.length) sh.addRow([]);
+        if ((modo === "ambos" && lancamentosMapa.length && outrasReceitas.length && indice === lancamentosMapa.length) ||
+            (particulares.length && (lancamentosMapa.length || outrasReceitas.length) && indice === lancamentosMapa.length + outrasReceitas.length)) sh.addRow([]);
         const linha = sh.addRow([data, valor, null, null, doc, historico]);
         if (avisoRevisao) {
           linha.getCell(6).font = { color: { argb: "FFC00000" }, bold: true };
@@ -237,6 +241,7 @@ export default function Faturamento() {
         return <p className="text-sm">{c.duplicados} correspondência(s) já constam no mapa. {c.revisar} possível(is) repetição(ões) destacada(s) no Excel para conferência.</p>;
       })()}
       {mapa?.resultado && modo !== "receita" && mapa.resultado.divergencias > 0 && <p className="text-sm text-amber-700">{mapa.resultado.divergencias} registro(s) com diferença entre o bruto e os valores do mapa. Confira o original.</p>}
+      {!!mapa?.semNota && modo !== "receita" && <p className="text-sm text-amber-700">{mapa.semNota} registro(s) do mapa sem número de NF. A coluna Doc ficará em branco nesses lançamentos.</p>}
       <p className="text-sm text-muted-foreground">Preencha as contas de débito e crédito antes de importar.</p>
       <button type="button" className={botao} disabled={ocupado !== null} onClick={() => void baixar()}>
         {ocupado === "download" ? "Gerando..." : "Baixar importação"}
