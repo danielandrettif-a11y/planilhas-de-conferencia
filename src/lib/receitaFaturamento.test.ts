@@ -31,3 +31,28 @@ it("padroniza o recebimento simples sem alterar os históricos de impostos", () 
  expect(saida.every(l => l.debito === null && l.credito === null)).toBe(true);
  expect(saida.map(l => l.doc)).toEqual(["263", "263", "264", "264"]);
 });
+
+it("concilia imposto por NF e associa retenções sem NF ao convênio confirmado", () => {
+ const base = { data: 46000, debito: null, credito: null };
+ const mapa:LancamentoFaturamento[]=[
+  {...base,doc:"100",valor:95,natureza:"liquido",cliente:"EMPRESA TESTE",historico:""},
+  {...base,doc:"100",valor:5,natureza:"pis",cliente:"EMPRESA TESTE",historico:""},
+  {...base,doc:"",valor:190,natureza:"liquido",cliente:"ASSOC. EXEMPLOSAUDE",historico:""},
+  {...base,doc:"",valor:10,natureza:"pis",cliente:"ASSOC. EXEMPLOSAUDE",historico:""},
+ ];
+ const receita:LancamentoFaturamento[]=[
+  {...base,doc:"100",valor:95,natureza:"liquido",historico:"VALOR CREDITADO EMPRESA TESTE"},
+  {...base,doc:"100",valor:5,natureza:"pis",historico:"VALOR DO PIS"},
+  {...base,doc:"",valor:190,natureza:"liquido",historico:"VALOR CREDITADO ASSOCIACAO EXEMPLOSAUDE"},
+  {...base,doc:"",valor:10,natureza:"pis",historico:"VALOR DO PIS"},
+ ];
+ expect(conciliarReceita(mapa,receita)).toMatchObject({duplicados:4,revisar:0,restantes:[]});
+});
+
+it("mantém retenção sem identificação suficiente e sinaliza a possível repetição",()=>{
+ const base={data:46000,debito:null,credito:null,doc:"",valor:10,natureza:"pis"};
+ const resultado=conciliarReceita([{...base,cliente:"EMPRESA TESTE",historico:""}],[{...base,historico:"PIS A COMPENSAR"}]);
+ expect(resultado.duplicados).toBe(0);
+ expect(resultado.revisar).toBe(1);
+ expect(resultado.restantes).toHaveLength(1);
+});

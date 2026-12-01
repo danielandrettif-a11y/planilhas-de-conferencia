@@ -46,7 +46,7 @@ export function converterGrupoFaturamento(g:GrupoNormalizado,competencia?:string
    const valor=n.valores[regra.chave];if(!valor)continue;
    candidatos.push({nota:n,natureza:regra.chave,valor,usado:false});
    const doc=/^\d/.test(n.doc)?"NF "+n.doc:n.doc;
-   pj.push({data:n.data,valor:valor/100,debito:null,credito:null,doc:n.doc,cliente:n.nome,natureza:regra.chave,historico:regra.prefixo+" "+doc+" DO CONVÊNIO "+n.nome.toUpperCase()+" REFERENTE SERVIÇOS PRESTADOS.",...avisoData(n)});
+   pj.push({data:n.data,valor:valor/100,debito:null,credito:null,doc:n.doc,cliente:n.nome,natureza:regra.chave,historico:regra.prefixo+(doc?" "+doc:"")+" DO CONVÊNIO "+n.nome.toUpperCase()+" REFERENTE SERVIÇOS PRESTADOS.",...avisoData(n)});
   }
  }
  for(const p of g.receitas){
