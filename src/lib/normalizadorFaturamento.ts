@@ -43,7 +43,7 @@ export const mapaAliases:Record<CampoMapa,string[]>={
  irf:["IRF","IRRF","IRRFRETIDO","VALORIRRF"],pis:["PIS","PISRETIDO","VALORPIS"],cofins:["COFINS","COFINSRETIDO","VALORCOFINS"],irpj:["IRPJ","IRPJRETIDO","VALORIRPJ"],csll:["CSLL","CSLLRETIDA","CSLLRETIDO","VALORCSLL"],iss:["ISS","ISSQN","ISSTX","ISSRETIDO","ISSQNRETIDO","VALORISS"],inss:["INSS","INSSRETIDO","RETENCAOINSS","VALORINSS"],taxas:["TAXAS","TAXA"],juros:["JUROS","VALORJUROS","JUROSRECEBIDOS"],
  guiaIss:["GUIAISSAPAGAR","GUIAISSAPAG","ISSAPAGAR"],liquido:["LIQREC","LIQUIDORECEBIDO","LIQUIDO","VALORLIQUIDO","VRLIQUIDO","VLLIQUIDO","VALORLIQUIDODANF"],lei:["LEI","LEI10833","TOTALLEI10833","TOTALPCC"]
 };
-export const receitaAliases:Record<CampoReceita,string[]>={debito:["DEB","DEBITO"],credito:["CRED","CREDITO"],valor:["VALOR","VPAGO","VALORPAGO"],data:["DIA","DATA","DATACREDITO"],historico:["COMPLEMENTOHISTORICO","HISTORICO","CONVENIO","CONVENIOS","NOMECONVENIO","NOMEDOCONVENIO"],doc:["DOC","NF","NOTAFISCAL"]};
+export const receitaAliases:Record<CampoReceita,string[]>={debito:["DEB","DEBITO"],credito:["CRED","CREDITO"],valor:["VALOR","VPAGO","VRPAGO","VALORPAGO"],data:["DIA","DATA","DATACREDITO"],historico:["COMPLEMENTOHISTORICO","HISTORICO","CONVENIO","CONVENIOS","NOMECONVENIO","NOMEDOCONVENIO"],doc:["DOC","NF","NOTAFISCAL"]};
 function mapear<T extends string>(linhas:Linha[],i:number,altura:number,aliases:Record<T,string[]>):Mapa<T>|null{
  const m:Mapa<T>={};const trecho=linhas.slice(i,i+altura);
  const largura=Math.max(0,...trecho.map(r=>r.length));
@@ -109,19 +109,22 @@ function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean,linhaIni
    i=repetido.fim;reset();continue;
   }
   const m=b.mapa,cel=(k:CampoMapa):Celula=>m[k]===undefined?undefined:r[m[k]!];
-  const nome=texto(cel("nome")),doc=texto(cel("doc")).toUpperCase();
+  const nome=texto(cel("nome")),docOriginal=texto(cel("doc")).toUpperCase();
+  const doc=docOriginal==="-"?"":docOriginal;
   const semId=!doc&&vazio(cel("data"));
   if(semId&&/^(VALORGERAL|TOTAL|TOTALGERAL|SUBTOTAL)$/.test(normal(nome))){reset();continue;}
   const preenchidas=Array.from(r.entries()).filter(([,v])=>!vazio(v));
   if(!preenchidas.length)continue;
+  if(normal(cel("doc"))==="NF"&&mapaAliases.liquido.includes(normal(cel("liquido")))&&
+   preenchidas.filter(([c,v])=>{const k=(Object.keys(m) as CampoMapa[]).find(k=>m[k]===c);return k!==undefined&&mapaAliases[k].includes(normal(v));}).length>=4){reset();continue;}
   const parciais:Partial<Record<CampoMapa,string[]>>={data:["CREDITO"],bruto:["APRES","VALOR"]};
   if(preenchidas.length>=3&&preenchidas.every(([c,v])=>{const k=(Object.keys(m) as CampoMapa[]).find(k=>m[k]===c);return k!==undefined&&(mapaAliases[k].includes(normal(v))||(parciais[k]??[]).includes(normal(v)));})&&normal(cel("doc"))==="NF"&&mapaAliases.liquido.includes(normal(cel("liquido")))){reset();continue;}
-  if(!nome&&semId&&n){const ks=camposValores.filter(k=>!vazio(cel(k)));const cols=new Set(ks.map(k=>m[k]));if(ks.length>=2&&preenchidas.every(([c])=>cols.has(c))&&ks.every(k=>Math.abs(centavos(cel(k),o)-(acumulados.get(k)??0))<=n)){reset();continue;}}
+  if(!nome&&semId&&n){const ks=camposValores.filter(k=>!vazio(cel(k)));const cols=new Set(ks.map(k=>m[k]));if(ks.length>=2&&preenchidas.every(([c,v])=>cols.has(c)||(typeof v==="number"&&v===0))&&ks.every(k=>Math.abs(centavos(cel(k),o)-(acumulados.get(k)??0))<=n)){reset();continue;}}
   if(semId&&camposValores.every(k=>vazio(cel(k))||centavos(cel(k),o)===0)&&Array.from(r.entries()).every(([c,v])=>vazio(v)||c===m.nome||camposValores.some(k=>m[k]===c)))continue;
   // Resumo auxiliar do modelo antigo, sem identificação nem valores nas colunas monetárias mapeadas.
   if(!nome&&vazio(cel("data"))&&naturezas.every(k=>vazio(cel(k)))&&normal(cel("doc"))==="RESUMO")continue;
-  if(!nome||!doc||vazio(cel("data")))throw falha(o,"registro incompleto; confira cliente, NF e data.");
-  if(!docValido(doc))throw falha(o,"identificação de NF não reconhecida.");
+  if(!nome||vazio(cel("data")))throw falha(o,"registro incompleto; confira cliente e data.");
+  if(doc&&!docValido(doc))throw falha(o,"identificação de NF não reconhecida.");
   const conhecidas=new Set(Object.values(m)),ultima=Math.max(...conhecidas);
   for(const [c,v] of preenchidas){
    if(conhecidas.has(c)||manual?.ignorarColunas?.includes(c))continue;
@@ -176,9 +179,13 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean,li
   const cel=(k:CampoReceita)=>m[k]===undefined?undefined:r[m[k]!];
   const d=cel("debito"),c=cel("credito"),v=cel("valor");
   if(r.every(vazio))continue;
+  if(!conta(d)&&!conta(c)&&vazio(v)&&vazio(cel("doc"))&&typeof cel("data")==="string"&&
+   !/\d{1,2}\/\d{1,2}\/\d{4}/.test(texto(cel("data")))&&r.every(x=>typeof x!=="number"))continue;
   // Resumos fiscais podem ocupar a coluna de débito e apresentar valores na coluna de data.
   if(typeof r[0]==="string"&&!conta(d)&&!conta(c)&&vazio(v)&&vazio(cel("doc"))&&
    /^(BASEDECALCULO|BASEDECALC|BASEP(?:ARA)?|TOTAL|SUBTOTAL)/.test(normal(r[0])))continue;
+  if(typeof r[0]==="string"&&!conta(d)&&!conta(c)&&vazio(cel("doc"))&&(m.data===0||vazio(cel("data")))&&
+   /^(TOTAL|SUBTOTAL|EXCLUSAO|BASE|VALORDO|VALORDA|IRRF?|IRPJ|PIS|COFINS|CSLL|ISS|INSS|VRCSLL|VRIRPJ)/.test(normal(r[0])))continue;
   if(!conta(d)&&!conta(c)&&vazio(cel("doc"))&&vazio(cel("data"))&&typeof v==="string"&&
    /^.+,\s*\d{1,2}\s+de\s+\p{L}+/iu.test(v.trim()))continue;
   if(!conta(d)&&!conta(c)&&vazio(v)&&vazio(cel("doc"))&&typeof cel("data")==="string"&&
