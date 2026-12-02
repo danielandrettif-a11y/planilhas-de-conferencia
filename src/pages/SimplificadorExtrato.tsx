@@ -18,7 +18,7 @@ export default function SimplificadorExtrato(){
    const XLSX=await import("xlsx");const livro=XLSX.read(convertido??bytes,{type:"array",cellDates:false,cellFormula:false,cellHTML:false});
    const abas=livro.SheetNames.map(nome=>({nome,linhas:XLSX.utils.sheet_to_json<LinhaExtrato>(livro.Sheets[nome],{header:1,raw:true,blankrows:true})}));
    const achados=lerExtrato(abas,!!livro.Workbook?.WBProps?.date1904);if(v!==versao.current)return;setRegistros(achados);
-   if(semTexto.length)setStatus("Atenção: as páginas "+semTexto.join(", ")+" não possuem texto selecionável e não foram lidas. Confira o arquivo original.");
+   if(semTexto.length)setStatus("Atenção: não foi possível identificar texto nas páginas "+semTexto.join(", ")+". Confira o arquivo original.");
   }catch(e){if(v===versao.current)setErro(e instanceof Error?e.message:"Não foi possível ler o extrato.");}
   finally{bytes?.fill(0);convertido?.fill(0);if(v===versao.current)setOcupado(false);}
  }
@@ -44,7 +44,7 @@ export default function SimplificadorExtrato(){
   <div className="space-y-4 rounded-2xl border bg-card p-5">
    <label className="block text-sm font-medium">Competência (MM/AAAA)<input inputMode="numeric" placeholder="10/2026" maxLength={7} value={comp} disabled={ocupado} onChange={e=>{const d=e.target.value.replace(/\D/g,"").slice(0,6);setComp(d.length>2?d.slice(0,2)+"/"+d.slice(2):d);}} className="mt-2 block w-full rounded-lg border bg-background p-3"/></label>
    <label className="block text-sm font-medium">Extrato bancário em PDF ou Excel<input ref={campo} type="file" accept=".pdf,.xlsx,.xls,.ods,application/pdf" disabled={ocupado} onChange={e=>{const f=e.target.files?.[0];if(f)void ler(f);}} className="mt-2 block w-full rounded-lg border bg-background p-3"/></label>
-   <p className="text-sm text-muted-foreground">O PDF precisa ter texto selecionável. A conta do banco ficará em branco para preenchimento.</p>
+   <p className="text-sm text-muted-foreground">O PDF pode ser digitalizado. Confira o resultado; a conta do banco ficará em branco para preenchimento.</p>
    <button type="button" className="text-sm underline" onClick={limpar}>Limpar / cancelar</button>
   </div>
   {!!registros.length&&<div className="space-y-4 rounded-2xl border bg-card p-5">
