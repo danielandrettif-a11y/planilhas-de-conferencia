@@ -1,14 +1,14 @@
 type TextoPdf = { texto: string; x: number; y: number; largura: number; altura: number };
 type LinhaPdf = { y: number; itens: TextoPdf[] };
 
-export function organizarTextoPdf(itens: TextoPdf[]) {
+function agruparTextoPdf(itens: TextoPdf[]) {
   const linhas: LinhaPdf[] = [];
   for (const item of [...itens].sort((a, b) => a.y - b.y || a.x - b.x)) {
     const linha = linhas.find(l => Math.abs(l.y - item.y) <= Math.max(3, item.altura * 0.35));
     if (linha) linha.itens.push(item);
     else linhas.push({ y: item.y, itens: [item] });
   }
-  const grupos = linhas.map(linha => {
+  return linhas.map(linha => {
     const celulas: { x: number; texto: string; fim: number }[] = [];
     for (const item of linha.itens.sort((a, b) => a.x - b.x)) {
       const anterior = celulas[celulas.length - 1];
@@ -19,11 +19,15 @@ export function organizarTextoPdf(itens: TextoPdf[]) {
     }
     return celulas;
   });
+}
+
+function organizarPaginasPdf(paginas: TextoPdf[][]) {
+  const gruposPorPagina = paginas.map(agruparTextoPdf);
   const posicoes: number[] = [];
-  for (const celula of grupos.flat().sort((a, b) => a.x - b.x)) {
+  for (const celula of gruposPorPagina.flat(2).sort((a, b) => a.x - b.x)) {
     if (!posicoes.some(x => Math.abs(x - celula.x) <= 12)) posicoes.push(celula.x);
   }
-  return grupos.map(celulas => {
+  return gruposPorPagina.map(grupos => grupos.map(celulas => {
     const linha: string[] = [];
     for (const celula of celulas) {
       const indice = posicoes.reduce((melhor, x, i) =>
@@ -31,7 +35,11 @@ export function organizarTextoPdf(itens: TextoPdf[]) {
       linha[indice] = linha[indice] ? linha[indice] + " " + celula.texto : celula.texto;
     }
     return linha;
-  });
+  }));
+}
+
+export function organizarTextoPdf(itens: TextoPdf[]) {
+  return organizarPaginasPdf([itens])[0];
 }
 
 export async function pdfParaExcel(bytes: Uint8Array) {
@@ -43,7 +51,9 @@ export async function pdfParaExcel(bytes: Uint8Array) {
     const pdf = await tarefa.promise;
     const ExcelJS = (await import("exceljs")).default;
     const livro = new ExcelJS.Workbook();
+    const aba = livro.addWorksheet("Planilha1");
     const paginasSemTexto: number[] = [];
+    const paginas: TextoPdf[][] = [];
     for (let n = 1; n <= pdf.numPages; n++) {
       const pagina = await pdf.getPage(n);
       const viewport = pagina.getViewport({ scale: 1 });
@@ -53,16 +63,17 @@ export async function pdfParaExcel(bytes: Uint8Array) {
         const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
         return [{ texto: item.str.trim(), x, y, largura: item.width, altura: item.height }];
       });
-      const linhas = organizarTextoPdf(itens);
-      const aba = livro.addWorksheet("Página " + n);
-      if (!linhas.length) paginasSemTexto.push(n);
-      for (const linha of linhas) aba.addRow(Array.from(linha, texto => texto ?? ""));
-      aba.columns?.forEach(coluna => { coluna.width = 22; });
+      if (!itens.length) paginasSemTexto.push(n);
+      paginas.push(itens);
       pagina.cleanup();
     }
     if (paginasSemTexto.length === pdf.numPages) {
       throw new Error("Este PDF não contém texto selecionável. Para converter páginas digitalizadas é necessário reconhecimento de texto (OCR).");
     }
+    for (const linhas of organizarPaginasPdf(paginas)) {
+      for (const linha of linhas) aba.addRow(Array.from(linha, texto => texto ?? ""));
+    }
+    aba.columns?.forEach(coluna => { coluna.width = 22; });
     const saida = new Uint8Array(await livro.xlsx.writeBuffer() as unknown as ArrayBuffer);
     return { saida, paginasSemTexto };
   } finally {
