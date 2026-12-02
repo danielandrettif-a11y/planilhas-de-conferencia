@@ -42,41 +42,50 @@ export function organizarTextoPdf(itens: TextoPdf[]) {
   return organizarPaginasPdf([itens])[0];
 }
 
-export async function pdfParaExcel(bytes: Uint8Array) {
+export async function pdfParaExcel(bytes: Uint8Array, progresso?: (mensagem:string)=>void) {
   const pdfjs = await import("pdfjs-dist");
   const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
   const tarefa = pdfjs.getDocument({ data: bytes });
+  let ocr:Awaited<ReturnType<typeof import("./ocrPdf").iniciarOcr>>|undefined;
   try {
     const pdf = await tarefa.promise;
     const ExcelJS = (await import("exceljs")).default;
     const livro = new ExcelJS.Workbook();
     const aba = livro.addWorksheet("Planilha1");
     const paginasSemTexto: number[] = [];
+    const paginasOcr: number[] = [];
     const paginas: TextoPdf[][] = [];
     for (let n = 1; n <= pdf.numPages; n++) {
       const pagina = await pdf.getPage(n);
       const viewport = pagina.getViewport({ scale: 1 });
       const conteudo = await pagina.getTextContent();
-      const itens: TextoPdf[] = conteudo.items.flatMap(item => {
+      let itens: TextoPdf[] = conteudo.items.flatMap(item => {
         if (!("str" in item) || !item.str.trim()) return [];
         const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
         return [{ texto: item.str.trim(), x, y, largura: item.width, altura: item.height }];
       });
+      if (!itens.length) {
+        progresso?.(`Lendo página digitalizada ${n} de ${pdf.numPages}...`);
+        ocr ??= await (await import("./ocrPdf")).iniciarOcr();
+        itens = await ocr.reconhecer(pagina);
+        paginasOcr.push(n);
+      }
       if (!itens.length) paginasSemTexto.push(n);
       paginas.push(itens);
       pagina.cleanup();
     }
     if (paginasSemTexto.length === pdf.numPages) {
-      throw new Error("Este PDF não contém texto selecionável. Para converter páginas digitalizadas é necessário reconhecimento de texto (OCR).");
+      throw new Error("Não foi possível identificar texto nas páginas deste PDF. Confira a qualidade da digitalização.");
     }
     for (const linhas of organizarPaginasPdf(paginas)) {
       for (const linha of linhas) aba.addRow(Array.from(linha, texto => texto ?? ""));
     }
     aba.columns?.forEach(coluna => { coluna.width = 22; });
     const saida = new Uint8Array(await livro.xlsx.writeBuffer() as unknown as ArrayBuffer);
-    return { saida, paginasSemTexto };
+    return { saida, paginasSemTexto, paginasOcr };
   } finally {
+    await ocr?.encerrar().catch(() => {});
     await tarefa.destroy().catch(() => {});
     if (bytes.byteLength) bytes.fill(0);
   }
