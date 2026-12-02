@@ -25,7 +25,7 @@ type Colunas={data:number;descricao:number;documento:number;valor:number;debito:
 function classificar(descricao:string,v:number):ClassificacaoExtrato {
  const desc=chave(descricao);
  if(v<0&&/\b(TARIFA|TARIFAS|TAR|CESTA DE SERVICOS)\b/.test(desc))return "tarifa";
- if(v>0&&/\b(PIX|CIELO)\b/.test(desc)&&!/\b(ENVIADO|ENVIO|PAGAMENTO|PAGO|SAIDA)\b/.test(desc)&&(!/\bDEBITO\b/.test(desc)||/\bCIELO\b/.test(desc)))return "pessoa-fisica";
+ if(v>0&&/\bCIELO\b/.test(desc)&&/\bVENDAS?\b/.test(desc)&&!/\b(ENVIADO|ENVIO|PAGAMENTO|PAGO|SAIDA)\b/.test(desc))return "pessoa-fisica";
  return "nenhum";
 }
 // Extrato convertido do Banco do Brasil: títulos e valores podem estar unidos a outras células.
