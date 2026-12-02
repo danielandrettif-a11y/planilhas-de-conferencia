@@ -2,27 +2,27 @@ import {describe,it,expect} from "vitest";
 import {lerExtrato,linhasImportacao} from "./extrato";
 
 describe("simplificação de extrato",()=>{
- it("identifica movimentos, separa saldos e sugere tarifas e créditos PIX e Cielo",()=>{
+ it("identifica tarifas e vendas Cielo e não inclui PIX",()=>{
   const linhas=[
    ["Relatório de banco"],["Data","Histórico","Documento","Valor","Saldo"],
    ["01/10/2026","SALDO ANTERIOR","",2000,2000],
    ["01/10/2026","TARIFA BANCARIA","001","15,99 D",1984.01],
    ["02/10/2026","PIX RECEBIDO","002","1.250,50 C",3234.51],
    ["02/10/2026","PIX ENVIADO","003","100,00 D",3134.51],
-   ["03/10/2026","CIELO RECEBIMENTO","004",450,3584.51],
+   ["03/10/2026","CIELO VENDAS CRÉDITO","004",450,3584.51],
    ["03/10/2026","PAGAMENTO","005",-100,3484.51],
   ];
   const r=lerExtrato([{nome:"Extrato",linhas}]);
   expect(r.map(x=>x.valor)).toEqual([-1599,125050,-10000,45000,-10000]);
-  expect(r.map(x=>x.classificacao)).toEqual(["tarifa","pessoa-fisica","nenhum","pessoa-fisica","nenhum"]);
+  expect(r.map(x=>x.classificacao)).toEqual(["tarifa","nenhum","nenhum","pessoa-fisica","nenhum"]);
   const l=linhasImportacao(r,"10/2026",null);
-  expect(l).toHaveLength(3);
+  expect(l).toHaveLength(2);
   expect(l[0]).toMatchObject({valor:15.99,debito:2646,credito:null,historico:"VALOR DEBITADO NESTA DATA REFERENTE TARIFA BANCARIA."});
-  expect(l[1]).toMatchObject({valor:1250.5,debito:null,credito:232,historico:"VALOR RECEBIDO SERVIÇOS PRESTADOS A PESSOA FISICA REFERENTE MES 10/2026"});
+  expect(l[1]).toMatchObject({valor:450,debito:null,credito:232,historico:"VALOR RECEBIDO SERVIÇOS PRESTADOS A PESSOA FISICA REFERENTE MES 10/2026"});
  });
  it("aceita colunas separadas e não confunde débitos PIX com recebimentos",()=>{
   const r=lerExtrato([{nome:"B",linhas:[["Data","Descrição","Débito","Crédito"],["10/10/2026","PIX enviado",100,null],["10/10/2026","PIX recebido",null,25]]}]);
-  expect(r.map(x=>[x.valor,x.classificacao])).toEqual([[-10000,"nenhum"],[2500,"pessoa-fisica"]]);
+  expect(r.map(x=>[x.valor,x.classificacao])).toEqual([[-10000,"nenhum"],[2500,"nenhum"]]);
  });
  it("reconhece o extrato convertido com títulos juntos, Cielo débito e valores deslocados",()=>{
   const r=lerExtrato([{nome:"Extrato",linhas:[
@@ -36,7 +36,7 @@ describe("simplificação de extrato",()=>{
    ["02/10/2026",null,null,"0000","00000 999 S A L D O",null,null,null,null,null,null,null,"50,00 C"],
   ]}]);
   expect(r).toHaveLength(5);
-  expect(r.map(x=>x.classificacao)).toEqual(["pessoa-fisica","pessoa-fisica","tarifa","nenhum","nenhum"]);
+  expect(r.map(x=>x.classificacao)).toEqual(["pessoa-fisica","nenhum","tarifa","nenhum","nenhum"]);
   expect(r[1]).toMatchObject({valor:11105683,documento:"123.456.789.123.456"});
   expect(r[1].descricao).toContain("PAGADOR FICTICIO");
   expect(r[2].valor).toBe(-6435);
