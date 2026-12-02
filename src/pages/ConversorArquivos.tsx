@@ -47,9 +47,10 @@ export default function ConversorArquivos() {
       const paraExcel = direcao === "pdf-excel";
       let mensagem = "";
       if (paraExcel) {
-        const resultado = await conversor.pdfParaExcel(entrada);
+        const resultado = await conversor.pdfParaExcel(entrada, mensagem => { if (atual === versao.current) setStatus(mensagem); });
         saida = resultado.saida;
-        if (resultado.paginasSemTexto.length) mensagem = " Páginas sem texto selecionável: " + resultado.paginasSemTexto.join(", ") + ".";
+        if (resultado.paginasSemTexto.length) mensagem = " Páginas em que não foi possível identificar texto: " + resultado.paginasSemTexto.join(", ") + ".";
+        if (resultado.paginasOcr.length) mensagem += " Texto reconhecido em páginas digitalizadas. Confira os valores e as colunas no Excel.";
       } else {
         const resultado = await conversor.excelParaPdf(entrada);
         saida = resultado.saida;
@@ -103,7 +104,7 @@ export default function ConversorArquivos() {
       </label>
       <p className="text-sm text-muted-foreground">
         {direcao === "pdf-excel"
-          ? "Todas as páginas ficam na mesma aba, em sequência. O PDF precisa ter texto selecionável. Confira a organização das colunas no Excel."
+          ? "Todas as páginas ficam na mesma aba. PDFs digitalizados também são lidos; confira os valores e as colunas no Excel."
           : "Todas as abas com conteúdo entram no PDF como tabelas. Colunas são divididas em páginas e a formatação original pode mudar."}
       </p>
       <div className="flex flex-wrap items-center gap-4">
