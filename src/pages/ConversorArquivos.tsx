@@ -103,7 +103,7 @@ export default function ConversorArquivos() {
       </label>
       <p className="text-sm text-muted-foreground">
         {direcao === "pdf-excel"
-          ? "Cada página vira uma aba. O PDF precisa ter texto selecionável. Confira a organização das colunas no Excel."
+          ? "Todas as páginas ficam na mesma aba, em sequência. O PDF precisa ter texto selecionável. Confira a organização das colunas no Excel."
           : "Todas as abas com conteúdo entram no PDF como tabelas. Colunas são divididas em páginas e a formatação original pode mudar."}
       </p>
       <div className="flex flex-wrap items-center gap-4">
