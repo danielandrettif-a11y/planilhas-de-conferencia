@@ -9,7 +9,7 @@ const regrasPJ=[
   {chave:"csll",prefixo:"VALOR DA CSLL A COMPENSAR – LEI 10833"},
   {chave:"irf",prefixo:"VALOR IRRF RETIDO NA FONTE"},
   {chave:"cofins",prefixo:"VALOR DO COFINS A COMPENSAR – LEI 10833"},
-  {chave:"irpj",prefixo:"VALOR I.R.R.F. RETIDO NA FONTE"},
+  {chave:"irpj",prefixo:"VALOR I.R.P.J. À REC-ÓRG. PÚBLICO."},
   {chave:"iss",prefixo:"VALOR DO I.S.S. Á RECUPERAR"},
   {chave:"inss",prefixo:"VALOR DO INSS RETIDO"},
   {chave:"taxas",prefixo:"VALOR REFERENTE TAXAS"},
