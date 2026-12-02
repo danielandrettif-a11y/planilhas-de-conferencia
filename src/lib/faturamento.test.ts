@@ -11,10 +11,16 @@ describe("Faturamento",()=>{
     expect(r.pf[0]).toMatchObject({valor:120,debito:42,credito:232,doc:"0007",historico:"VALOR RECEBIDO PESSOA FISICA PESSOA EXEMPLO NF 0007"});
     expect(r.pj.map(x=>x.valor)).toEqual([2,5,1,3,4,6,7,72,20]);
     expect(r.pj.every(x=>x.debito===null&&x.credito===null)).toBe(true);
-    expect(r.pj[4].historico).toContain("VALOR I.R.R.F. RETIDO NA FONTE NF 123");
+    expect(r.pj[4].historico).toContain("VALOR I.R.P.J. À REC-ÓRG. PÚBLICO. NF 123");
     expect(r.pj[5].historico).toContain("VALOR DO I.S.S. Á RECUPERAR NF 123");
     expect(r.pj[8].doc).toBe("S/NF");
     expect(r.divergencias).toBe(0);
+  });
+  it("distingue os históricos de IRRF e IRPJ quando os dois aparecem na mesma nota",()=>{
+    const h=["CONVENIOS","NF","DATA","BRUTO","IRRF","IRPJ","LIQ.REC"];
+    const r=converterAbasFaturamento([[h,["FUNDO MUNICIPAL DE SAÚDE",2293,"2026-10-01",1000,15,12,973]]]);
+    expect(r.pj.find(x=>x.natureza==="irf")).toMatchObject({valor:15,historico:"VALOR IRRF RETIDO NA FONTE NF 2293 DO CONVÊNIO FUNDO MUNICIPAL DE SAÚDE REFERENTE SERVIÇOS PRESTADOS."});
+    expect(r.pj.find(x=>x.natureza==="irpj")).toMatchObject({valor:12,historico:"VALOR I.R.P.J. À REC-ÓRG. PÚBLICO. NF 2293 DO CONVÊNIO FUNDO MUNICIPAL DE SAÚDE REFERENTE SERVIÇOS PRESTADOS."});
   });
   it("recusa layout não reconhecido ou data ausente",()=>{
     expect(()=>converterFaturamento([],segunda)).toThrow();
