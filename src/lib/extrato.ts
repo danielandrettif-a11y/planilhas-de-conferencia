@@ -22,6 +22,45 @@ function valor(v:CelulaExtrato):number|null {
  const n=Number(s);return Number.isFinite(n)?Math.round((negativo?-Math.abs(n):n)*100):null;
 }
 type Colunas={data:number;descricao:number;documento:number;valor:number;debito:number;credito:number};
+function classificar(descricao:string,v:number):ClassificacaoExtrato {
+ const desc=chave(descricao);
+ if(v<0&&/\b(TARIFA|TARIFAS|TAR|CESTA DE SERVICOS)\b/.test(desc))return "tarifa";
+ if(v>0&&/\b(PIX|CIELO)\b/.test(desc)&&!/\b(ENVIADO|ENVIO|PAGAMENTO|PAGO|SAIDA)\b/.test(desc)&&(!/\bDEBITO\b/.test(desc)||/\bCIELO\b/.test(desc)))return "pessoa-fisica";
+ return "nenhum";
+}
+// Extrato convertido do Banco do Brasil: títulos e valores podem estar unidos a outras células.
+function lerExtratoBB(nome:string,linhas:LinhaExtrato[],base1904:boolean):RegistroExtrato[]|null {
+ const inicio=linhas.findIndex(row=>{
+  const cab=row.map(chave).join(" ");
+  return /\bDT BALANCETE\b/.test(cab)&&/\bLOTE HISTORICO\b/.test(cab)&&/\bDOCUMENTO\b/.test(cab)&&/\bVALOR R\b/.test(cab);
+ });
+ if(inicio<0)return null;
+ const cab=linhas[inicio];
+ const colunaData=cab.findIndex(c=>/\bDT BALANCETE\b/.test(chave(c)));
+ const colunaDescricao=cab.findIndex(c=>/\bLOTE HISTORICO\b/.test(chave(c)));
+ const registros:RegistroExtrato[]=[];
+ for(let i=inicio+1;i<linhas.length;i++){
+  const row=linhas[i],data=dataExcel(row[colunaData],base1904);if(!data)continue;
+  const descricao=texto(row[colunaDescricao]);
+  if(!descricao)throw Error(`Aba ${nome}, linha ${i+1}: histórico ausente.`);
+  const descricaoLimpa=chave(descricao).replace(/^\d+\s+\d+\s+/,"");
+  if(/^(SALDO|S A L D O)\b/.test(descricaoLimpa))continue;
+  const candidatos=row.slice(colunaDescricao+1).flatMap((celula,j)=>{
+   const conteudo=texto(celula);
+   return [...conteudo.matchAll(/(?:^|\s)(\d[\d.]*,\d{2}\s*[CD])(?=\s|$)/gi)].map(m=>({coluna:colunaDescricao+1+j,valor:valor(m[1]),prefixo:conteudo.slice(0,m.index).trim()}));
+  });
+  // Quando a linha também contém o saldo, o primeiro valor é o movimento e o segundo é o saldo.
+  if(candidatos.length<1||candidatos.length>2||candidatos[0].valor===null||candidatos[0].valor===0)throw Error(`Aba ${nome}, linha ${i+1}: não foi possível identificar com segurança o valor do lançamento.`);
+  const candidato=candidatos[0],v=candidato.valor!;
+  const partes=row.slice(colunaDescricao+1,candidato.coluna).map(texto).filter(Boolean);
+  if(candidato.prefixo)partes.push(candidato.prefixo);
+  const documento=partes.join(" ");
+  const seguinte=linhas[i+1];
+  const detalhe=seguinte&&!dataExcel(seguinte[colunaData],base1904)?texto(seguinte[colunaDescricao+1]):"";
+  registros.push({aba:nome,linha:i+1,data,descricao:detalhe?`${descricao} — ${detalhe}`:descricao,documento,valor:v,classificacao:classificar(descricao,v)});
+ }
+ return registros;
+}
 function cabecalho(l:LinhaExtrato):Colunas|null {
  const c:Colunas={data:-1,descricao:-1,documento:-1,valor:-1,debito:-1,credito:-1};
  l.forEach((v,i)=>{const s=chave(v);
@@ -36,7 +75,7 @@ function cabecalho(l:LinhaExtrato):Colunas|null {
 }
 export function lerExtrato(abas:{nome:string;linhas:LinhaExtrato[]}[],base1904=false):RegistroExtrato[] {
  const registros:RegistroExtrato[]=[]; let encontrou=false;
- for(const aba of abas){let c:Colunas|null=null;
+ for(const aba of abas){const bb=lerExtratoBB(aba.nome,aba.linhas,base1904);if(bb){encontrou=true;registros.push(...bb);continue;}let c:Colunas|null=null;
   for(let i=0;i<aba.linhas.length;i++){
    const row=aba.linhas[i],novo=cabecalho(row);if(novo){c=novo;encontrou=true;continue;}if(!c)continue;
    const data=dataExcel(row[c.data],base1904);
@@ -47,8 +86,7 @@ export function lerExtrato(abas:{nome:string;linhas:LinhaExtrato[]}[],base1904=f
    if(deb!==null&&cred!==null&&deb!==0&&cred!==0)throw Error(`Aba ${aba.nome}, linha ${i+1}: débito e crédito preenchidos; confira o extrato.`);
    const v=deb? -Math.abs(deb) : cred?Math.abs(cred):c.valor>=0?valor(row[c.valor]):null;
    if(v===null||v===0)throw Error(`Aba ${aba.nome}, linha ${i+1}: valor do lançamento não identificado.`);
-   const desc=chave(descricao);
-   const classificacao:ClassificacaoExtrato=v<0&&/\b(TARIFA|TARIFAS|TAR|CESTA DE SERVICOS)\b/.test(desc)?"tarifa":v>0&&/\b(PIX|CIELO)\b/.test(desc)&&!/\b(ENVIADO|ENVIO|PAGAMENTO|PAGO|DEBITO|SAIDA)\b/.test(desc)?"pessoa-fisica":"nenhum";
+   const classificacao=classificar(descricao,v);
    registros.push({aba:aba.nome,linha:i+1,data,descricao,documento:c.documento>=0?texto(row[c.documento]):"",valor:v,classificacao});
   }
  }
