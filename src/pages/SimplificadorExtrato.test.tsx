@@ -8,7 +8,7 @@ import SimplificadorExtrato from "./SimplificadorExtrato";
 const pdfMock=vi.hoisted(()=>({convert:vi.fn()}));
 vi.mock("@/lib/conversorArquivos",()=>({pdfParaExcel:pdfMock.convert}));
 
-it("gera extrato e importação com as classificações conferidas e conta bancária vazia",async()=>{
+it("gera somente importação com as classificações conferidas e conta bancária vazia",async()=>{
  const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([
   ["Data","Histórico","Documento","Valor","Saldo"],
   ["01/10/2026","Tarifa bancária","123",-10,1000],
@@ -23,12 +23,15 @@ it("gera extrato e importação com as classificações conferidas e conta banc�
   render(<SimplificadorExtrato/>);fireEvent.change(screen.getByLabelText(/competência/i),{target:{value:"10/2026"}});
   fireEvent.change(screen.getByLabelText(/extrato bancário em pdf ou excel/i),{target:{files:[f]}});
   expect(await screen.findByText(/3 movimentos/)).toHaveTextContent("1 tarifas");
-  fireEvent.click(screen.getByRole("checkbox"));fireEvent.click(screen.getByRole("button",{name:"Gerar planilha"}));
+  expect(screen.queryByText("PIX enviado")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Mostrar todos os movimentos"}));
+  expect(screen.getByText("PIX enviado")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox"));fireEvent.click(screen.getByRole("button",{name:"Gerar planilha de importação"}));
   expect(await screen.findByRole("status")).toHaveTextContent("2 lançamentos");
   const out=new ExcelJS.Workbook();const b=Buffer.from(await createObjectURL.mock.calls[0][0].arrayBuffer());await out.xlsx.load(b as unknown as Parameters<typeof out.xlsx.load>[0]);
-  expect(out.worksheets.map(s=>s.name)).toEqual(["Extrato simplificado","Importacao"]);
-  const s=out.getWorksheet("Extrato simplificado")!, imp=out.getWorksheet("Importacao")!;
-  expect(s.rowCount).toBe(4);expect(s.getRow(1).values).toEqual([, "DATA","HISTÓRICO","DOCUMENTO","VALOR"]);
+  expect(out.worksheets.map(s=>s.name)).toEqual(["Importacao"]);
+  const imp=out.getWorksheet("Importacao")!;
+  expect(imp.rowCount).toBe(3);expect(imp.getRow(1).values).toEqual([, "DATA","VALOR","DEBITO","CREDITO","Doc","HISTORICO"]);
   expect([imp.getCell("B2").value,imp.getCell("C2").value,imp.getCell("D2").value]).toEqual([10,2646,null]);
   expect([imp.getCell("B3").value,imp.getCell("C3").value,imp.getCell("D3").value]).toEqual([150,null,232]);
   expect(imp.getCell("F3").value).toContain("10/2026");
