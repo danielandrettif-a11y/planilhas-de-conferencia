@@ -8,11 +8,12 @@ import SimplificadorExtrato from "./SimplificadorExtrato";
 const pdfMock=vi.hoisted(()=>({convert:vi.fn()}));
 vi.mock("@/lib/conversorArquivos",()=>({pdfParaExcel:pdfMock.convert}));
 
-it("gera somente importação com as classificações conferidas e conta bancária vazia",async()=>{
+it("gera importação sem seleção manual com tarifa e Cielo, excluindo PIX",async()=>{
  const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([
   ["Data","Histórico","Documento","Valor","Saldo"],
   ["01/10/2026","Tarifa bancária","123",-10,1000],
   ["02/10/2026","PIX recebido","456",150,1150],
+  ["02/10/2026","Cielo Vendas Débito","457",150,1300],
   ["03/10/2026","PIX enviado","789",-20,1130],
  ]),"Extrato");
  const f=new NodeFile([XLSX.write(w,{type:"buffer",bookType:"xlsx"})],"extrato.xlsx");
@@ -22,11 +23,10 @@ it("gera somente importação com as classificações conferidas e conta bancár
  try{
   render(<SimplificadorExtrato/>);fireEvent.change(screen.getByLabelText(/competência/i),{target:{value:"10/2026"}});
   fireEvent.change(screen.getByLabelText(/extrato bancário em pdf ou excel/i),{target:{files:[f]}});
-  expect(await screen.findByText(/3 movimentos/)).toHaveTextContent("1 tarifas");
-  expect(screen.queryByText("PIX enviado")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button",{name:"Mostrar todos os movimentos"}));
-  expect(screen.getByText("PIX enviado")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("checkbox"));fireEvent.click(screen.getByRole("button",{name:"Gerar planilha de importação"}));
+  expect(await screen.findByText(/1 tarifas/)).toHaveTextContent("1 vendas Cielo");
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Gerar planilha de importação"}));
   expect(await screen.findByRole("status")).toHaveTextContent("2 lançamentos");
   const out=new ExcelJS.Workbook();const b=Buffer.from(await createObjectURL.mock.calls[0][0].arrayBuffer());await out.xlsx.load(b as unknown as Parameters<typeof out.xlsx.load>[0]);
   expect(out.worksheets.map(s=>s.name)).toEqual(["Importacao"]);
@@ -45,7 +45,7 @@ it("recebe PDF e informa quando páginas não puderam ser lidas",async()=>{
   render(<SimplificadorExtrato/>);
   const f=new NodeFile(["pdf-ficticio"],"extrato.pdf");
   fireEvent.change(screen.getByLabelText(/extrato bancário em pdf ou excel/i),{target:{files:[f]}});
-  expect(await screen.findByText(/1 movimentos/)).toBeInTheDocument();
+  expect(await screen.findByText(/Nenhuma tarifa ou venda Cielo/)).toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent("páginas 2");
   expect(pdfMock.convert).toHaveBeenCalled();
  }finally{cleanup();}
