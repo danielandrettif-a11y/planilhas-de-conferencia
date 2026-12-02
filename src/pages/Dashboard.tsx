@@ -27,7 +27,7 @@ const modules = [
   { id: "faturamento", title: "Faturamento", description: "Prepare os lançamentos de faturamento.", icon: ReceiptText },
   { id: "conversor", title: "Conversor PDF e Excel", description: "Converta PDF para Excel e Excel para PDF.", icon: FileSpreadsheet },
   { id: "recebimentos", title: "Recebimentos Bancários", description: "Confira baixas, juros e descontos e gere lançamentos bancários.", icon: WalletCards },
-  { id: "extrato", title: "Separador de tarifas e PIX/Cielo", description: "Separe tarifas e recebimentos do extrato para importação.", icon: FileSpreadsheet },
+  { id: "extrato", title: "Separador de tarifas e Cielo", description: "Separe tarifas e vendas Cielo do extrato para importação.", icon: FileSpreadsheet },
   { id: "desacoplador", title: "Desacoplador de PDF", description: "Separe documentos de várias empresas em PDFs individuais.", icon: Scissors },
 ] as const;
 
