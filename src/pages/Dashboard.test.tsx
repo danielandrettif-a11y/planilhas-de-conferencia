@@ -16,9 +16,11 @@ describe("navegação das áreas", () => {
     }
     expect(screen.getByRole("button", { name: /Conversor PDF e Excel/ })).toBeVisible();
     expect(screen.queryByText("Recebimentos Bancários")).not.toBeInTheDocument();
+    expect(screen.queryByText("Simplificador de extrato")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Recebimentos Bancários/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Ver mais" }));
     expect(screen.getByRole("button", { name: /Recebimentos Bancários/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Simplificador de extrato/ })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Ver menos" }));
     expect(screen.queryByText("Recebimentos Bancários")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Recebimentos Bancários/ })).toBeNull();
