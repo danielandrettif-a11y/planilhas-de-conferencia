@@ -1,5 +1,6 @@
 import type { PDFPageProxy } from "pdfjs-dist";
 import { prepararGradeOcr } from "./gradeOcr";
+import { conferirGradeOcr, localizarLinhasGrade } from "./conferenciaOcr";
 
 export type TextoOcr = { texto: string; x: number; y: number; largura: number; altura: number };
 export type GradeOcr = { limites: number[]; topo: number; fundo: number };
@@ -13,7 +14,7 @@ export async function iniciarOcr() {
   });
 
   return {
-    async reconhecer(pagina: PDFPageProxy): Promise<{ itens: TextoOcr[]; grade?: GradeOcr }> {
+    async reconhecer(pagina: PDFPageProxy): Promise<{ itens: TextoOcr[]; grade?: GradeOcr; linhasConferidas?: Awaited<ReturnType<typeof conferirGradeOcr>> }> {
       const original = pagina.getViewport({ scale: 1 });
       const escala = Math.min(4, Math.sqrt(16_000_000 / (original.width * original.height)));
       const viewport = pagina.getViewport({ scale: escala });
@@ -35,9 +36,37 @@ export async function iniciarOcr() {
             texto: text.trim(), x: bbox.x0 / escala, y: (bbox.y0 + bbox.y1) / (2 * escala),
             largura: (bbox.x1 - bbox.x0) / escala, altura: (bbox.y1 - bbox.y0) / escala,
           })).filter(item => item.texto))));
-        return { itens, grade: grade ? {
+        if (!grade) return { itens };
+        const gradePdf = {
           limites: grade.limites.map(x => x / escala), topo: grade.topo / escala, fundo: grade.fundo / escala,
-        } : undefined };
+        };
+        const linhas = localizarLinhasGrade(itens, gradePdf);
+        const recorte = document.createElement("canvas");
+        const pincel = recorte.getContext("2d");
+        if (!pincel) return { itens, grade: gradePdf };
+        try {
+          await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_LINE });
+          const linhasConferidas = await conferirGradeOcr(linhas, async (linha, coluna) => {
+            const x = Math.ceil(grade.limites[coluna]) + 3;
+            const largura = Math.floor(grade.limites[coluna + 1]) - x - 3;
+            const centro = linha.y * escala;
+            const meiaAltura = Math.max(6, linha.altura * escala * 0.65);
+            const y = Math.max(grade.topo, Math.floor(centro - meiaAltura));
+            const altura = Math.min(grade.fundo - y, Math.ceil(centro + meiaAltura) - y);
+            if (largura < 1 || altura < 1) return "";
+            recorte.width = largura * 2 + 24;
+            recorte.height = altura * 2 + 24;
+            pincel.fillStyle = "white";
+            pincel.fillRect(0, 0, recorte.width, recorte.height);
+            pincel.drawImage(canvas, x, y, largura, altura, 12, 12, largura * 2, altura * 2);
+            const leitura = await worker.recognize(recorte);
+            return leitura.data.text.trim().replace(/^[|\[\]]+|[|\[\]]+$/g, "").trim();
+          });
+          return { itens, grade: gradePdf, linhasConferidas };
+        } finally {
+          recorte.width = 0;
+          recorte.height = 0;
+        }
       } finally {
         canvas.width = 0;
         canvas.height = 0;
