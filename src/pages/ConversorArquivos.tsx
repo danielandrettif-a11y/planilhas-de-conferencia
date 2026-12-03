@@ -50,6 +50,7 @@ export default function ConversorArquivos() {
         const resultado = await conversor.pdfParaExcel(entrada, mensagem => { if (atual === versao.current) setStatus(mensagem); });
         saida = resultado.saida;
         if (resultado.paginasSemTexto.length) mensagem = " Páginas em que não foi possível identificar texto: " + resultado.paginasSemTexto.join(", ") + ".";
+        if (resultado.linhasParaRevisao) mensagem += ` ${resultado.linhasParaRevisao} linha(s) destacada(s) para revisão. Veja a nota na primeira célula de cada linha.`;
         if (resultado.paginasOcr.length) mensagem += " Texto reconhecido em páginas digitalizadas. Confira os valores e as colunas no Excel.";
       } else {
         const resultado = await conversor.excelParaPdf(entrada);
