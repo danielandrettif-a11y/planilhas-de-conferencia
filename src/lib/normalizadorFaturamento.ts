@@ -63,7 +63,13 @@ function detectarMapa(linhas:Linha[],inicio=0,soInicio=false):CabMapa|null{
  for(let i=inicio;i<linhas.length&&(!soInicio||i===inicio);i++)for(const altura of [1,2,3]){
   if(i+altura>linhas.length)continue;
   if(altura>1&&linhas.slice(i,i+altura).some(r=>r.filter(v=>typeof v==="number"||v instanceof Date).length>1))continue;
-  const m=mapear(linhas,i,altura,mapaAliases);if(!m||m.nome===undefined||m.liquido===undefined)continue;
+  const m=mapear(linhas,i,altura,mapaAliases);if(!m||m.liquido===undefined)continue;
+  if(m.nome===undefined&&altura===1&&vazio(linhas[i][0])){
+   // Mapa com o título de convênio em branco e todas as demais colunas identificadas.
+   const ordem:CampoMapa[]=["doc","data","bruto","irf","pis","cofins","irpj","csll","iss","liquido"];
+   if(ordem.every((campo,coluna)=>m[campo]===coluna+1))m.nome=0;
+  }
+  if(m.nome===undefined)continue;
   const r=linhas[i];
   const legado=altura===1&&m.nome===0&&m.irf===3&&m.pis===4&&m.cofins===5&&m.irpj===6&&m.csll===7&&m.iss===8&&m.taxas===9&&m.liquido===10&&[1,2,11].every(c=>vazio(r[c]));
   if(legado){m.doc=1;m.bruto=2;m.data=11;}
@@ -96,6 +102,16 @@ export const docNormal=(d:string)=>d.toUpperCase().replace(/\s/g,"").replace(/\d
 const camposValores:CampoMapa[]=["bruto",...naturezas,"lei","guiaIss"];
 function temNumero(v:Celula,o:Origem):boolean{
  try{return centavos(v,o)!==0;}catch{return false;}
+}
+function dataDoMapa(v:Celula,o:Origem,base1904:boolean):number{
+ if(typeof v==="string"){
+  const brasileira=texto(v).match(/^(\d{1,2}\/\d{1,2}\/)(\d{2}|\d{4})[.,]?$/);
+  if(brasileira){
+   const ano=brasileira[2];
+   return dataSerial(brasileira[1]+(ano.length===2?"20"+ano:ano),o,base1904);
+  }
+ }
+ return dataSerial(v,o,base1904);
 }
 function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean,linhaInicial:number,manual?:MapeamentoManual):NotaNormalizada[]{
  const notas:NotaNormalizada[]=[];let b=cab;const acumulados=new Map<CampoMapa,number>();let n=0;
@@ -132,7 +148,7 @@ function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean,linhaIni
    if(b.legado&&c>ultima&&c===12&&vazio(linhas[b.fim][c]))continue;
    if(temNumero(v,o))pendentes.add(c);
   }
-  const data=dataSerial(cel("data"),o,base1904);
+  const data=dataDoMapa(cel("data"),o,base1904);
   const valores=Object.fromEntries(naturezas.map(k=>[k,centavos(cel(k),o)])) as Record<Natureza,number>;
   const bruto=vazio(cel("bruto"))?null:centavos(cel("bruto"),o),lei=vazio(cel("lei"))?null:centavos(cel("lei"),o);
   for(const k of camposValores)if(!vazio(cel(k)))acumulados.set(k,(acumulados.get(k)??0)+centavos(cel(k),o));
