@@ -1,4 +1,5 @@
 import type { GradeOcr } from "./ocrPdf";
+import { localizarLinhasGrade } from "./conferenciaOcr";
 
 type TextoPdf = { texto: string; x: number; y: number; largura: number; altura: number };
 type LinhaPdf = { y: number; itens: TextoPdf[] };
@@ -45,27 +46,7 @@ export function organizarTextoPdf(itens: TextoPdf[]) {
 }
 
 export function organizarGradeDigitalizada(itens: TextoPdf[], grade: GradeOcr) {
-  const linhas: LinhaPdf[] = [];
-  for (const item of [...itens].sort((a, b) => a.y - b.y)) {
-    const linha = linhas.at(-1);
-    if (linha && Math.abs(linha.y - item.y) <= 4) linha.itens.push(item);
-    else linhas.push({ y: item.y, itens: [item] });
-  }
-  return linhas.map(({ y, itens }) => {
-    if (y < grade.topo || y > grade.fundo) {
-      return [itens.sort((a, b) => a.x - b.x).map(item => item.texto).join(" ")];
-    }
-    const celulas = Array<string>(grade.limites.length - 1).fill("");
-    for (const item of itens.sort((a, b) => a.x - b.x)) {
-      const texto = item.texto.replace(/^[|\[\]]+|[|\[\]]+$/g, "");
-      if (!texto) continue;
-      const centro = item.x + item.largura / 2;
-      const limite = grade.limites.findIndex(x => x > centro);
-      const coluna = limite < 0 ? celulas.length - 1 : Math.max(0, limite - 1);
-      celulas[coluna] = [celulas[coluna], texto].filter(Boolean).join(" ");
-    }
-    return celulas.map(celula => celula.replace(/(\d[,.])\s+(?=\d)/g, "$1"));
-  }).filter(linha => linha.some(Boolean));
+  return localizarLinhasGrade(itens, grade).map(linha => linha.valores);
 }
 
 export async function pdfParaExcel(bytes: Uint8Array, progresso?: (mensagem:string)=>void) {
@@ -82,7 +63,8 @@ export async function pdfParaExcel(bytes: Uint8Array, progresso?: (mensagem:stri
     const paginasSemTexto: number[] = [];
     const paginasOcr: number[] = [];
     const paginas: TextoPdf[][] = [];
-    const grades = new Map<number, string[][]>();
+    const grades = new Map<number, { valores: (string | number)[]; aviso: string }[]>();
+    let linhasParaRevisao = 0;
     for (let n = 1; n <= pdf.numPages; n++) {
       const pagina = await pdf.getPage(n);
       const viewport = pagina.getViewport({ scale: 1 });
@@ -97,7 +79,8 @@ export async function pdfParaExcel(bytes: Uint8Array, progresso?: (mensagem:stri
         ocr ??= await (await import("./ocrPdf")).iniciarOcr();
         const resultado = await ocr.reconhecer(pagina);
         itens = resultado.itens;
-        if (resultado.grade) grades.set(n - 1, organizarGradeDigitalizada(itens, resultado.grade));
+        if (resultado.grade) grades.set(n - 1, resultado.linhasConferidas ??
+          organizarGradeDigitalizada(itens, resultado.grade).map(valores => ({ valores, aviso: "" })));
         paginasOcr.push(n);
       }
       if (!itens.length) paginasSemTexto.push(n);
@@ -109,12 +92,22 @@ export async function pdfParaExcel(bytes: Uint8Array, progresso?: (mensagem:stri
     }
     const linhasPorPagina = organizarPaginasPdf(paginas.map((itens, i) => grades.has(i) ? [] : itens));
     for (const [i, linhasComuns] of linhasPorPagina.entries()) {
-      const linhas = grades.get(i) ?? linhasComuns;
-      for (const linha of linhas) aba.addRow(Array.from(linha, texto => texto ?? ""));
+      const linhas = grades.get(i) ?? linhasComuns.map(valores => ({ valores, aviso: "" }));
+      for (const { valores, aviso } of linhas) {
+        const linha = aba.addRow(Array.from(valores, valor => valor ?? ""));
+        linha.eachCell(celula => {
+          if (typeof celula.value === "number") celula.numFmt = "#,##0.00";
+          if (aviso) celula.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFE4A3" } };
+        });
+        if (aviso) {
+          linha.getCell(1).note = aviso;
+          linhasParaRevisao++;
+        }
+      }
     }
     aba.columns?.forEach(coluna => { coluna.width = 22; });
     const saida = new Uint8Array(await livro.xlsx.writeBuffer() as unknown as ArrayBuffer);
-    return { saida, paginasSemTexto, paginasOcr };
+    return { saida, paginasSemTexto, paginasOcr, linhasParaRevisao };
   } finally {
     await ocr?.encerrar().catch(() => {});
     await tarefa.destroy().catch(() => {});
