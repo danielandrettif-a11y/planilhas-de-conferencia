@@ -1,3 +1,5 @@
+import type { GradeOcr } from "./ocrPdf";
+
 type TextoPdf = { texto: string; x: number; y: number; largura: number; altura: number };
 type LinhaPdf = { y: number; itens: TextoPdf[] };
 
@@ -42,6 +44,30 @@ export function organizarTextoPdf(itens: TextoPdf[]) {
   return organizarPaginasPdf([itens])[0];
 }
 
+export function organizarGradeDigitalizada(itens: TextoPdf[], grade: GradeOcr) {
+  const linhas: LinhaPdf[] = [];
+  for (const item of [...itens].sort((a, b) => a.y - b.y)) {
+    const linha = linhas.at(-1);
+    if (linha && Math.abs(linha.y - item.y) <= 4) linha.itens.push(item);
+    else linhas.push({ y: item.y, itens: [item] });
+  }
+  return linhas.map(({ y, itens }) => {
+    if (y < grade.topo || y > grade.fundo) {
+      return [itens.sort((a, b) => a.x - b.x).map(item => item.texto).join(" ")];
+    }
+    const celulas = Array<string>(grade.limites.length - 1).fill("");
+    for (const item of itens.sort((a, b) => a.x - b.x)) {
+      const texto = item.texto.replace(/^[|\[\]]+|[|\[\]]+$/g, "");
+      if (!texto) continue;
+      const centro = item.x + item.largura / 2;
+      const limite = grade.limites.findIndex(x => x > centro);
+      const coluna = limite < 0 ? celulas.length - 1 : Math.max(0, limite - 1);
+      celulas[coluna] = [celulas[coluna], texto].filter(Boolean).join(" ");
+    }
+    return celulas.map(celula => celula.replace(/(\d[,.])\s+(?=\d)/g, "$1"));
+  }).filter(linha => linha.some(Boolean));
+}
+
 export async function pdfParaExcel(bytes: Uint8Array, progresso?: (mensagem:string)=>void) {
   const pdfjs = await import("pdfjs-dist");
   const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
@@ -56,6 +82,7 @@ export async function pdfParaExcel(bytes: Uint8Array, progresso?: (mensagem:stri
     const paginasSemTexto: number[] = [];
     const paginasOcr: number[] = [];
     const paginas: TextoPdf[][] = [];
+    const grades = new Map<number, string[][]>();
     for (let n = 1; n <= pdf.numPages; n++) {
       const pagina = await pdf.getPage(n);
       const viewport = pagina.getViewport({ scale: 1 });
@@ -68,7 +95,9 @@ export async function pdfParaExcel(bytes: Uint8Array, progresso?: (mensagem:stri
       if (!itens.length) {
         progresso?.(`Lendo página digitalizada ${n} de ${pdf.numPages}...`);
         ocr ??= await (await import("./ocrPdf")).iniciarOcr();
-        itens = await ocr.reconhecer(pagina);
+        const resultado = await ocr.reconhecer(pagina);
+        itens = resultado.itens;
+        if (resultado.grade) grades.set(n - 1, organizarGradeDigitalizada(itens, resultado.grade));
         paginasOcr.push(n);
       }
       if (!itens.length) paginasSemTexto.push(n);
@@ -78,7 +107,9 @@ export async function pdfParaExcel(bytes: Uint8Array, progresso?: (mensagem:stri
     if (paginasSemTexto.length === pdf.numPages) {
       throw new Error("Não foi possível identificar texto nas páginas deste PDF. Confira a qualidade da digitalização.");
     }
-    for (const linhas of organizarPaginasPdf(paginas)) {
+    const linhasPorPagina = organizarPaginasPdf(paginas.map((itens, i) => grades.has(i) ? [] : itens));
+    for (const [i, linhasComuns] of linhasPorPagina.entries()) {
+      const linhas = grades.get(i) ?? linhasComuns;
       for (const linha of linhas) aba.addRow(Array.from(linha, texto => texto ?? ""));
     }
     aba.columns?.forEach(coluna => { coluna.width = 22; });

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import ExcelJS from "exceljs";
-import { pdfParaExcel } from "./conversorArquivos";
+import { organizarGradeDigitalizada, pdfParaExcel } from "./conversorArquivos";
 
 const mock = vi.hoisted(() => ({
   paginas: [] as { str: string; transform: number[]; width: number; height: number }[][],
   destroy: vi.fn().mockResolvedValue(undefined),
-  reconhecer: vi.fn().mockResolvedValue([]),
+  reconhecer: vi.fn().mockResolvedValue({itens:[]}),
   encerrar: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("./ocrPdf",()=>({iniciarOcr:async()=>({reconhecer:mock.reconhecer,encerrar:mock.encerrar})}));
@@ -52,9 +52,19 @@ describe("conversão de PDF para Excel", () => {
     expect(mock.destroy).toHaveBeenCalled();
   });
 
+  it("mantém colunas de uma tabela digitalizada mesmo quando os valores têm larguras diferentes", () => {
+    const palavra = (texto: string, x: number, y: number, largura: number) => ({ texto, x, y, largura, altura: 8 });
+    const linhas = organizarGradeDigitalizada([
+      palavra("NF", 55, 15, 10), palavra("VALOR", 125, 16, 25),
+      palavra("10", 66, 29, 9), palavra("1.234,56", 120, 30, 30),
+      palavra("9,00", 139, 43, 11),
+    ], { limites: [0, 45, 105, 155], topo: 10, fundo: 50 });
+    expect(linhas).toEqual([["", "NF", "VALOR"], ["", "10", "1.234,56"], ["", "", "9,00"]]);
+  });
+
   it("informa quando não é possível reconhecer texto em nenhuma página", async () => {
     mock.paginas = [[], []];
-    mock.reconhecer.mockResolvedValue([]);
+    mock.reconhecer.mockResolvedValue({itens:[]});
     await expect(pdfParaExcel(new Uint8Array([1]))).rejects.toThrow("Não foi possível identificar texto");
     expect(mock.destroy).toHaveBeenCalled();
     expect(mock.encerrar).toHaveBeenCalled();
@@ -62,7 +72,7 @@ describe("conversão de PDF para Excel", () => {
 
   it("inclui texto de páginas digitalizadas junto às páginas selecionáveis",async()=>{
     mock.paginas = [[{str:"Nome",transform:[1,0,0,1,10,20],width:30,height:10}],[]];
-    mock.reconhecer.mockResolvedValueOnce([{texto:"Digitalizado",x:10,y:20,largura:50,altura:10}]);
+    mock.reconhecer.mockResolvedValueOnce({itens:[{texto:"Digitalizado",x:10,y:20,largura:50,altura:10}]});
     const progresso=vi.fn();
     const result=await pdfParaExcel(new Uint8Array([1]),progresso);
     const wb=new ExcelJS.Workbook();await wb.xlsx.load(result.saida as unknown as Parameters<typeof wb.xlsx.load>[0]);
