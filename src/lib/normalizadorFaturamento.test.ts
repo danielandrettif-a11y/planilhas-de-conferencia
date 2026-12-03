@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {normalizarFaturamento,identificarReceitasFaturamento,identificarMapasFaturamento,EstruturaDesconhecida,type MapeamentoManual} from "./normalizadorFaturamento";
+import {dataISO,normalizarFaturamento,identificarReceitasFaturamento,identificarMapasFaturamento,EstruturaDesconhecida,type MapeamentoManual} from "./normalizadorFaturamento";
 import {converterGrupoFaturamento,type Linha} from "./faturamento";
 import {exportarPerfil,lerPerfil} from "./perfisFaturamento";
 const mapa:Linha[]=[["CONVENIOS","NF","DATA CREDITO","BRUTO","IRF","PIS","LIQ.REC"],["CLIENTE FICTICIO",1,"2026-10-02",100,2,3,95]];
@@ -80,4 +80,19 @@ it("preserva NF ausente no mapa com subtotal e cabeçalho repetido",()=>{
  const resultado=identificarMapasFaturamento([linhas],false,[0])[0];
  expect(resultado.erro).toBe("");
  expect(resultado.notas.map(n=>n.doc)).toEqual(["123",""]);
+});
+
+it("reconhece mapa de retenções com cabeçalho de convênio vazio e datas mistas",()=>{
+ const h=["","NF","DATA","APRES","IRRF","PIS","COFINS","IRPJ","CSLL","ISS/TX","LIQUIDO"];
+ const linhas:Linha[]=[h,
+  ["CONVÊNIO A","001",new Date(Date.UTC(2026,9,1)),100,0,0,0,2,0,0,98],
+  ["CONVÊNIO B","","29/10/26,",120,3,0,0,0,0,0,117],
+  ["TOTAL","","",220,3,0,0,2,0,0,215]];
+ const [mapa]=identificarMapasFaturamento([linhas],false,[0]);
+ expect(mapa.erro).toBe("");
+ expect(mapa.notas.map(n=>[n.nome,n.doc,dataISO(n.data),n.valores.irf,n.valores.irpj])).toEqual([
+  ["CONVÊNIO A","001","2026-10-01",0,200],["CONVÊNIO B","","2026-10-29",300,0],
+ ]);
+ expect(identificarMapasFaturamento([[h,["CONVÊNIO","1","31/02/26",100,0,0,0,0,0,0,100]]],false,[0])[0].erro).toContain("data inválida");
+ expect(identificarMapasFaturamento([[h.slice(0,7).concat(["CSLL","ISS/TX","LIQUIDO"])]],false,[0])).toEqual([]);
 });
