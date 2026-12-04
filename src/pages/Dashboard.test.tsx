@@ -11,9 +11,11 @@ describe("navegação das áreas", () => {
     fireEvent.click(screen.getByRole("button", { name: "Início" }));
     expect(screen.getByRole("heading", { name: "O que vamos fazer hoje?" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Lançamento" }));
-    for (const name of ["Folha de pagamento", "Férias", "Autônomo", "Faturamento"]) {
+    for (const name of ["Folha de pagamento", "Faturamento"]) {
       expect(screen.getByRole("button", { name: new RegExp(name) })).toBeInTheDocument();
     }
+    expect(screen.queryByRole("button", { name: /^Férias/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Autônomo/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Conversor PDF e Excel/ })).toBeVisible();
     expect(screen.queryByText("Recebimentos Bancários")).not.toBeInTheDocument();
     expect(screen.queryByText("Separador de tarifas e Cielo")).not.toBeInTheDocument();
@@ -25,6 +27,16 @@ describe("navegação das áreas", () => {
     expect(screen.queryByText("Recebimentos Bancários")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Recebimentos Bancários/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Folha de pagamento/ }));
+    for (const name of ["Folha de pagamento", "Férias", "Autônomo"]) {
+      expect(screen.getByRole("button", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: /^Férias/ }));
+    expect(screen.getByRole("heading", { name: "Férias" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Voltar para Folha de pagamento" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Autônomo/ }));
+    expect(screen.getByRole("heading", { name: "Autônomo" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Voltar para Folha de pagamento" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Folha de pagamento/ }));
     expect(screen.getByRole("heading", { name: "Folha de pagamento" })).toBeInTheDocument();
     expect(screen.getByLabelText("Empresa (nome ou código)")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Conferências" }));

@@ -34,12 +34,14 @@ const modules = [
 const Dashboard = () => {
   const [area, setArea] = useState<Area>("inicio");
   const [verMais, setVerMais] = useState(false);
+  const [menuFolha, setMenuFolha] = useState(false);
   const [selected, setSelected] = useState<ModuleId | null>(null);
   const selectedModule = modules.find((module) => module.id === selected);
 
   const changeArea = (next: Area) => {
     setArea(next);
     setSelected(null);
+    setMenuFolha(false);
   };
 
   return (
@@ -109,7 +111,7 @@ const Dashboard = () => {
           {selectedModule ? (
             <section className="mx-auto max-w-3xl">
               <button type="button" onClick={() => setSelected(null)} className="mb-8 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar para Lançamento
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar para {menuFolha ? "Folha de pagamento" : "Lançamento"}
               </button>
               {selected === "folha" ? <FolhaPagamento /> : selected === "autonomo" ? <Autonomo /> : selected === "ferias" ? <Ferias /> : selected === "desacoplador" ? <DesacopladorPdf /> : selected === "faturamento" ? <Faturamento /> : selected === "recebimentos" ? <Recebimentos /> : selected === "conversor" ? <ConversorArquivos /> : selected === "extrato" ? <SimplificadorExtrato /> : <div className="rounded-3xl border border-border bg-card p-8 shadow-[var(--shadow-soft)] sm:p-12">
                 <div className="mb-6 inline-flex rounded-2xl bg-primary/10 p-4 text-primary"><selectedModule.icon className="h-7 w-7" aria-hidden="true" /></div>
@@ -122,6 +124,24 @@ const Dashboard = () => {
                 </div>
               </div>}
             </section>
+          ) : menuFolha ? (
+            <section>
+              <button type="button" onClick={() => setMenuFolha(false)} className="mb-8 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar para Lançamento
+              </button>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Área de lançamento</p>
+              <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Folha de pagamento</h1>
+              <p className="mt-3 text-muted-foreground">Escolha uma opção para preparar seus lançamentos.</p>
+              <div className="mt-9 grid gap-4 sm:grid-cols-2">
+                {modules.filter(module => module.id === "folha" || module.id === "ferias" || module.id === "autonomo").map(module => (
+                  <button key={module.id} type="button" onClick={() => setSelected(module.id)} className="group flex min-h-44 flex-col items-start rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span className="flex w-full items-start justify-between"><span className="rounded-xl bg-primary/10 p-3 text-primary"><module.icon className="h-5 w-5" aria-hidden="true" /></span><ArrowUpRight className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" /></span>
+                    <span className="mt-5 text-lg font-semibold">{module.title}</span>
+                    <span className="mt-1 text-sm text-muted-foreground">{module.description}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
           ) : (
             <section>
               <div className="max-w-2xl">
@@ -130,11 +150,11 @@ const Dashboard = () => {
                 <p className="mt-3 text-muted-foreground">Escolha uma área para acessar suas funcionalidades de lançamento.</p>
               </div>
               <div className="mt-9 grid gap-4 sm:grid-cols-2">
-                {modules.filter(module => module.id !== "recebimentos" && module.id !== "extrato").map((module) => (
-                  <button key={module.id} type="button" onClick={() => setSelected(module.id)} className="group flex min-h-44 flex-col items-start rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {modules.filter(module => module.id !== "recebimentos" && module.id !== "extrato" && module.id !== "ferias" && module.id !== "autonomo").map((module) => (
+                  <button key={module.id} type="button" onClick={() => module.id === "folha" ? setMenuFolha(true) : setSelected(module.id)} className="group flex min-h-44 flex-col items-start rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     <span className="flex w-full items-start justify-between"><span className="rounded-xl bg-primary/10 p-3 text-primary"><module.icon className="h-5 w-5" aria-hidden="true" /></span><ArrowUpRight className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" /></span>
                     <span className="mt-5 text-lg font-semibold">{module.title}</span>
-                    <span className="mt-1 text-sm text-muted-foreground">{module.description}</span>
+                    <span className="mt-1 text-sm text-muted-foreground">{module.id === "folha" ? "Acesse folha, férias e autônomo." : module.description}</span>
                   </button>
                 ))}
               </div>
