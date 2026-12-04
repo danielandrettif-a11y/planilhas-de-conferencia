@@ -37,7 +37,7 @@ export default function SimplificadorExtrato(){
    setEtapa("Gerando a planilha de importação...");
    await new Promise(resolve=>setTimeout(resolve,0));if(v!==versao.current)return;
    const imp=XLSX.utils.aoa_to_sheet([["DATA","VALOR","DEBITO","CREDITO","Doc","HISTORICO"],...lanc.map(r=>[r.data,r.valor,r.debito,r.credito,r.doc,r.historico])]);
-   lanc.forEach((_,i)=>{imp[`A${i+2}`].z="dd/mm/yyyy";imp[`B${i+2}`].z="#,##0.00";imp[`B${i+2}`].c=[{a:"Extrato",t:selecionados[i].valor<0?"Saída no extrato bancário.":"Entrada no extrato bancário."}];});
+   lanc.forEach((_,i)=>{imp[`A${i+2}`].z="dd/mm/yyyy";imp[`B${i+2}`].z="#,##0.00";});
    imp["!cols"]=[15,20,14,14,20,100].map(wch=>({wch}));
    const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,imp,"Importacao");
    bytes=new Uint8Array(XLSX.write(w,{type:"array",bookType:"xlsx"}));if(v!==versao.current)return;
@@ -49,6 +49,7 @@ export default function SimplificadorExtrato(){
  const selecionados=filtrarExtrato(registros,busca);
  const precisaComp=selecionados.some(r=>r.classificacao==="pessoa-fisica");
  const valido=!precisaComp||/^(0[1-9]|1[0-2])\/\d{4}$/.test(comp);
+ useEffect(()=>{if(registros.length && selecionados.length && valido)void baixar();},[registros,busca,comp]);
  return <section className="space-y-5">
   <div><h1 className="text-3xl font-semibold">Separador de lançamentos</h1><p className="mt-2 text-muted-foreground">Busque palavras no histórico do extrato e gere uma planilha para importação.</p></div>
   <div className="space-y-4 rounded-2xl border bg-card p-5">
@@ -64,12 +65,11 @@ export default function SimplificadorExtrato(){
    <p className="text-sm">{selecionados.length} lançamento(s) encontrado(s): {selecionados.filter(r=>r.valor<0).length} saída(s) e {selecionados.filter(r=>r.valor>0).length} entrada(s).</p>
    {!busca.trim()&&<p className="text-sm">Digite uma palavra para filtrar o extrato.</p>}
    {busca.trim()&&!selecionados.length&&<p className="text-sm">Nenhum lançamento encontrado para essa busca.</p>}
-   {!!selecionados.length&&<p className="text-sm text-muted-foreground">Tarifas e vendas Cielo reconhecidas usam os históricos e contas já configurados; os demais mantêm o histórico do extrato e ficam com as contas em branco. Os valores saem positivos, com uma observação na célula indicando se são entradas ou saídas; confira as contas antes de importar.</p>}
+   {!!selecionados.length&&<p className="text-sm text-muted-foreground">Tarifas e vendas Cielo reconhecidas usam os históricos e contas já configurados; os demais mantêm o histórico do extrato e ficam com as contas em branco. Os valores saem positivos; confira as contas antes de importar.</p>}
    {precisaComp&&<label className="block text-sm font-medium">Competência das vendas Cielo (MM/AAAA)<input inputMode="numeric" placeholder="10/2026" maxLength={7} value={comp} disabled={ocupado} onChange={e=>{limparDownload();setStatus("");const d=e.target.value.replace(/\D/g,"").slice(0,6);setComp(d.length>2?d.slice(0,2)+"/"+d.slice(2):d);}} className="mt-2 block w-full rounded-lg border bg-background p-3"/></label>}
    {erro&&<p role="alert" className="rounded-xl bg-destructive/10 p-4 text-destructive">{erro}</p>}
    {status&&<p role="status" className="rounded-xl border bg-card p-4 text-sm">{status}</p>}
    <div className="flex flex-wrap items-center gap-3">
-    <button className={botao} type="button" disabled={!valido||ocupado||!selecionados.length} onClick={()=>void baixar()}>{ocupado?"Preparando planilha…":"Gerar planilha de importação"}</button>
     {download&&<a className={botao} href={download} download="Lancamentos filtrados - Importacao.xlsx">Baixar planilha</a>}
    </div>
   </div>}
