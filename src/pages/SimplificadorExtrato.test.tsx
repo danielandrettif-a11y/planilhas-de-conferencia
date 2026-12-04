@@ -18,7 +18,6 @@ it("filtra termos e gera importação com os dados e contas adequados",async()=>
  ]),"Extrato");
  const f=new NodeFile([XLSX.write(w,{type:"buffer",bookType:"xlsx"})],"extrato.xlsx");
  const createObjectURL=vi.fn((_blob:NodeBlob)=>"blob:extrato");
- const click=vi.spyOn(HTMLAnchorElement.prototype,"click").mockImplementation(()=>{});
  vi.stubGlobal("URL",{createObjectURL,revokeObjectURL:vi.fn()});vi.stubGlobal("Blob",NodeBlob);
  try{
   render(<SimplificadorExtrato/>);fireEvent.change(screen.getByLabelText(/palavras ou expressões/i),{target:{value:"tarifa, cielo, pix"}});
@@ -29,6 +28,8 @@ it("filtra termos e gera importação com os dados e contas adequados",async()=>
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button",{name:"Gerar planilha de importação"}));
   expect(await screen.findByRole("status")).toHaveTextContent("4 lançamentos");
+  expect(screen.getByRole("link",{name:"Baixar planilha"})).toHaveAttribute("href","blob:extrato");
+  expect(screen.getByRole("link",{name:"Baixar planilha"})).toHaveAttribute("download","Lancamentos filtrados - Importacao.xlsx");
   const out=new ExcelJS.Workbook();const b=Buffer.from(await createObjectURL.mock.calls[0][0].arrayBuffer());await out.xlsx.load(b as unknown as Parameters<typeof out.xlsx.load>[0]);
   expect(out.worksheets.map(s=>s.name)).toEqual(["Importacao"]);
   const imp=out.getWorksheet("Importacao")!;
@@ -38,7 +39,9 @@ it("filtra termos e gera importação com os dados e contas adequados",async()=>
   expect([imp.getCell("B4").value,imp.getCell("C4").value,imp.getCell("D4").value]).toEqual([150,null,232]);
   expect(imp.getCell("F4").value).toContain("10/2026");
   expect(imp.getCell("B5").note).toBe("Saída no extrato bancário.");
- }finally{cleanup();click.mockRestore();vi.unstubAllGlobals();}
+  fireEvent.change(screen.getByLabelText(/palavras ou expressões/i),{target:{value:"tarifa"}});
+  expect(screen.queryByRole("link",{name:"Baixar planilha"})).not.toBeInTheDocument();
+ }finally{cleanup();vi.unstubAllGlobals();}
 });
 
 it("recebe PDF e informa quando páginas não puderam ser lidas",async()=>{
@@ -54,4 +57,20 @@ it("recebe PDF e informa quando páginas não puderam ser lidas",async()=>{
   expect(screen.getByRole("status")).toHaveTextContent("páginas 2");
   expect(pdfMock.convert).toHaveBeenCalled();
  }finally{cleanup();}
+});
+
+it("prepara um link para baixar as tarifas encontradas em um PDF",async()=>{
+ const w=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([["Data","Histórico","Valor"],...Array.from({length:20},()=>["01/10/2026","Tarifa bancária",-10])]),"Planilha1");
+ pdfMock.convert.mockResolvedValue({saida:new Uint8Array(XLSX.write(w,{type:"buffer",bookType:"xlsx"})),paginasSemTexto:[]});
+ vi.stubGlobal("URL",{createObjectURL:vi.fn(()=>"blob:tarifas"),revokeObjectURL:vi.fn()});vi.stubGlobal("Blob",NodeBlob);
+ try{
+  render(<SimplificadorExtrato/>);
+  fireEvent.change(screen.getByLabelText(/palavras ou expressões/i),{target:{value:"tarifa"}});
+  fireEvent.change(screen.getByLabelText(/extrato bancário em pdf ou excel/i),{target:{files:[new NodeFile(["pdf-ficticio"],"extrato.pdf")]}});
+  expect(await screen.findByText(/20 lançamento\(s\) encontrado/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Gerar planilha de importação"}));
+  expect(await screen.findByRole("link",{name:"Baixar planilha"})).toHaveAttribute("href","blob:tarifas");
+  expect(screen.getByRole("status")).toHaveTextContent("20 lançamentos");
+ }finally{cleanup();vi.unstubAllGlobals();}
 });
