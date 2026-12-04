@@ -6,38 +6,40 @@ const botao="rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-
 export default function SimplificadorExtrato(){
  const [comp,setComp]=useState(""),[busca,setBusca]=useState(""),[registros,setRegistros]=useState<RegistroExtrato[]>([]),[erro,setErro]=useState(""),[status,setStatus]=useState(""),[ocupado,setOcupado]=useState(false);
  const [download,setDownload]=useState("");
+ const [etapa,setEtapa]=useState("");
  const versao=useRef(0),campo=useRef<HTMLInputElement>(null),urls=useRef(new Set<string>());
  useEffect(()=>()=>{versao.current++;urls.current.forEach(u=>URL.revokeObjectURL(u));},[]);
  function limparDownload(){urls.current.forEach(u=>URL.revokeObjectURL(u));urls.current.clear();setDownload("");}
- function limpar(){versao.current++;limparDownload();setRegistros([]);setComp("");setBusca("");setErro("");setStatus("");setOcupado(false);if(campo.current)campo.current.value="";}
+ function limpar(){versao.current++;limparDownload();setRegistros([]);setComp("");setBusca("");setErro("");setStatus("");setEtapa("");setOcupado(false);if(campo.current)campo.current.value="";}
  async function ler(arquivo:File){
-  const v=++versao.current;limparDownload();setRegistros([]);setErro("");setStatus("");setOcupado(true);let bytes:Uint8Array|undefined;let convertido:Uint8Array|undefined;
+  const v=++versao.current;limparDownload();setRegistros([]);setErro("");setStatus("");setOcupado(true);setEtapa("Abrindo o arquivo...");let bytes:Uint8Array|undefined;let convertido:Uint8Array|undefined;
   try{
    bytes=new Uint8Array(await arquivo.arrayBuffer());if(v!==versao.current)return;
    let semTexto:number[]=[];
-   if(/\.pdf$/i.test(arquivo.name)){const conv=await import("@/lib/conversorArquivos");const result=await conv.pdfParaExcel(bytes);convertido=result.saida;semTexto=result.paginasSemTexto;}
+   if(/\.pdf$/i.test(arquivo.name)){setEtapa("Lendo as páginas do PDF...");const conv=await import("@/lib/conversorArquivos");const result=await conv.pdfParaExcel(bytes,m=>{if(v===versao.current)setEtapa(m);});convertido=result.saida;semTexto=result.paginasSemTexto;}
    if(v!==versao.current)return;
-   const XLSX=await import("xlsx");const livro=XLSX.read(convertido??bytes,{type:"array",cellDates:false,cellFormula:false,cellHTML:false});
+   setEtapa("Identificando os lançamentos...");const XLSX=await import("xlsx");const livro=XLSX.read(convertido??bytes,{type:"array",cellDates:false,cellFormula:false,cellHTML:false});
    const abas=livro.SheetNames.map(nome=>({nome,linhas:XLSX.utils.sheet_to_json<LinhaExtrato>(livro.Sheets[nome],{header:1,raw:true,blankrows:true})}));
    const achados=lerExtrato(abas,!!livro.Workbook?.WBProps?.date1904);if(v!==versao.current)return;setRegistros(achados);
    if(semTexto.length)setStatus("Atenção: não foi possível identificar texto nas páginas "+semTexto.join(", ")+". Confira o arquivo original.");
   }catch(e){if(v===versao.current)setErro(e instanceof Error?e.message:"Não foi possível ler o extrato.");}
-  finally{bytes?.fill(0);convertido?.fill(0);if(v===versao.current)setOcupado(false);}
+  finally{bytes?.fill(0);convertido?.fill(0);if(v===versao.current){setOcupado(false);setEtapa("");}}
  }
  async function baixar(){
-  if(!selecionados.length||ocupado)return;const v=++versao.current;limparDownload();setOcupado(true);setErro("");setStatus("");let bytes:Uint8Array|undefined;
+  if(!selecionados.length||ocupado)return;const v=++versao.current;limparDownload();setOcupado(true);setEtapa("Preparando os lançamentos...");setErro("");setStatus("");let bytes:Uint8Array|undefined;
   try{
-   const lanc=linhasImportacaoPorBusca(selecionados,comp);const ExcelJS=(await import("exceljs")).default;if(v!==versao.current)return;
-   const w=new ExcelJS.Workbook(),imp=w.addWorksheet("Importacao");
-   imp.addRow(["DATA","VALOR","DEBITO","CREDITO","Doc","HISTORICO"]);
-   lanc.forEach((r,i)=>{const linha=imp.addRow([r.data,r.valor,r.debito,r.credito,r.doc,r.historico]);linha.getCell(2).note=selecionados[i].valor<0?"Saída no extrato bancário.":"Entrada no extrato bancário.";});
-   imp.getColumn(1).numFmt="dd/mm/yyyy";imp.getColumn(2).numFmt="#,##0.00";imp.getColumn(5).numFmt="@";[15,20,14,14,20,100].forEach((n,i)=>imp.getColumn(i+1).width=n);
-   imp.views=[{state:"frozen",ySplit:1}];imp.getRow(1).font={bold:true};
-   bytes=new Uint8Array(await w.xlsx.writeBuffer() as unknown as ArrayBuffer);if(v!==versao.current)return;
+   const lanc=linhasImportacaoPorBusca(selecionados,comp);const XLSX=await import("xlsx");if(v!==versao.current)return;
+   setEtapa("Gerando a planilha de importação...");
+   await new Promise(resolve=>setTimeout(resolve,0));if(v!==versao.current)return;
+   const imp=XLSX.utils.aoa_to_sheet([["DATA","VALOR","DEBITO","CREDITO","Doc","HISTORICO"],...lanc.map(r=>[r.data,r.valor,r.debito,r.credito,r.doc,r.historico])]);
+   lanc.forEach((_,i)=>{imp[`A${i+2}`].z="dd/mm/yyyy";imp[`B${i+2}`].z="#,##0.00";imp[`B${i+2}`].c=[{a:"Extrato",t:selecionados[i].valor<0?"Saída no extrato bancário.":"Entrada no extrato bancário."}];});
+   imp["!cols"]=[15,20,14,14,20,100].map(wch=>({wch}));
+   const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,imp,"Importacao");
+   bytes=new Uint8Array(XLSX.write(w,{type:"array",bookType:"xlsx"}));if(v!==versao.current)return;
    const u=URL.createObjectURL(new Blob([bytes as BlobPart],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));urls.current.add(u);setDownload(u);
    setStatus(`Planilha pronta: ${lanc.length} lançamentos. Clique em Baixar planilha para salvar o arquivo.`);
   }catch(e){if(v===versao.current)setErro(e instanceof Error?e.message:"Não foi possível gerar a planilha.");}
-  finally{bytes?.fill(0);if(v===versao.current)setOcupado(false);}
+  finally{bytes?.fill(0);if(v===versao.current){setOcupado(false);setEtapa("");}}
  }
  const selecionados=filtrarExtrato(registros,busca);
  const precisaComp=selecionados.some(r=>r.classificacao==="pessoa-fisica");
@@ -48,9 +50,10 @@ export default function SimplificadorExtrato(){
    <label className="block text-sm font-medium">Palavras ou expressões para buscar<input placeholder="Ex.: tarifa, Cielo" value={busca} disabled={ocupado} onChange={e=>{limparDownload();setStatus("");setBusca(e.target.value);}} className="mt-2 block w-full rounded-lg border bg-background p-3"/></label>
    <p className="text-sm text-muted-foreground">Separe as buscas por vírgula. Qualquer lançamento que contenha uma delas será incluído.</p>
    <label className="block text-sm font-medium">Extrato bancário em PDF ou Excel<input ref={campo} type="file" accept=".pdf,.xlsx,.xls,.ods,application/pdf" disabled={ocupado} onChange={e=>{const f=e.target.files?.[0];if(f)void ler(f);}} className="mt-2 block w-full rounded-lg border bg-background p-3"/></label>
-   <p className="text-sm text-muted-foreground">O PDF pode ser digitalizado. Confira os lançamentos e preencha as contas antes de importar.</p>
+   <p className="text-sm text-muted-foreground">O PDF pode ser digitalizado. Quando disponível, prefira o extrato em Excel: a leitura costuma ser mais rápida. Confira os lançamentos e preencha as contas antes de importar.</p>
    <button type="button" className="text-sm underline" onClick={limpar}>Limpar / cancelar</button>
   </div>
+  {ocupado&&<div className="space-y-2 rounded-2xl border bg-card p-5" aria-live="polite"><p className="text-sm font-medium">{etapa}</p><progress aria-label="Processamento em andamento" className="h-3 w-full accent-primary" /><p className="text-xs text-muted-foreground">Aguarde. O tempo depende do tamanho e do formato do arquivo.</p></div>}
   {!!registros.length&&<div className="space-y-4 rounded-2xl border bg-card p-5">
    <h2 className="text-lg font-semibold">Lançamentos identificados</h2>
    <p className="text-sm">{selecionados.length} lançamento(s) encontrado(s): {selecionados.filter(r=>r.valor<0).length} saída(s) e {selecionados.filter(r=>r.valor>0).length} entrada(s).</p>
