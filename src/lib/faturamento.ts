@@ -17,6 +17,12 @@ const regrasPJ=[
   {chave:"liquido",prefixo:"VALOR RECEBIDO"},
 ] as const;
 
+export function historicoMapa(natureza:Natureza,nome:string,documento:string):string {
+ const regra=regrasPJ.find(r=>r.chave===natureza)!;
+ const doc=/^\d/.test(documento)?"NF "+documento:documento;
+ return regra.prefixo+(doc?" "+doc:"")+" DO CONVÊNIO "+nome.toUpperCase()+" REFERENTE SERVIÇOS PRESTADOS.";
+}
+
 export const localizarCabecalhos=localizarCabecalhosNormalizados;
 export function converterFaturamento(primeira:Linha[],segunda:Linha[],base1904=false):ResultadoFaturamento{
  localizarCabecalhosNormalizados(primeira,segunda);
@@ -45,8 +51,7 @@ export function converterGrupoFaturamento(g:GrupoNormalizado,competencia?:string
   for(const regra of regrasPJ){
    const valor=n.valores[regra.chave];if(!valor)continue;
    candidatos.push({nota:n,natureza:regra.chave,valor,usado:false});
-   const doc=/^\d/.test(n.doc)?"NF "+n.doc:n.doc;
-   pj.push({data:n.data,valor:valor/100,debito:null,credito:null,doc:n.doc,cliente:n.nome,natureza:regra.chave,historico:regra.prefixo+(doc?" "+doc:"")+" DO CONVÊNIO "+n.nome.toUpperCase()+" REFERENTE SERVIÇOS PRESTADOS.",...avisoData(n)});
+   pj.push({data:n.data,valor:valor/100,debito:null,credito:null,doc:n.doc,cliente:n.nome,natureza:regra.chave,historico:historicoMapa(regra.chave,n.nome,n.doc),...avisoData(n)});
   }
  }
  for(const p of g.receitas){

@@ -180,7 +180,7 @@ export function identificarMapasFaturamento(abas: Linha[][], base1904: boolean, 
 }
 function naturezaHistorico(h:string):Natureza|null{
  const n=h.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
- if(/\bIRPJ\b/.test(n))return "irpj";
+ if(/\bI\s*\.?\s*R\s*\.?\s*P\s*\.?\s*J\b/.test(n))return "irpj";
  if(/\bI\s*\.?\s*R\s*\.?\s*R?\s*\.?\s*F\b/.test(n))return "irf";
  for(const k of ["cofins","csll","pis","iss","inss","juros","taxas"] as const)if(new RegExp("\\b"+k.toUpperCase()+"\\b").test(n))return k;
  if(/RECEB|CREDIT|QUITAC|ANTEC/.test(n))return "liquido";

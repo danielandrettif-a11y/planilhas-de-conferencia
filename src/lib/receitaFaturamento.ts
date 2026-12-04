@@ -1,17 +1,40 @@
 import { docNormal, type ReceitaNormalizada } from "./normalizadorFaturamento";
 import type { LancamentoFaturamento } from "./faturamento";
+import { historicoMapa } from "./faturamento";
 
 export function transformarReceita(receitas: ReceitaNormalizada[]): LancamentoFaturamento[] {
+  const convenios = new Map<string, Set<string>>();
+  const nomeRecebimento = (historico: string) => {
+    const texto = historico.trim();
+    if (/\b(?:PIX|PARTICULAR|CART[AÃ]O|PESSOA F[IÍ]SICA)\b/i.test(texto)) return "";
+    const simples = texto.match(/^(.+?)\s+N\s*\.?\s*F\s*[.:\-]?\s*\d+(?:\s*[/-]\s*\d+)*\s*\.?$/i);
+    if (simples && !/^(?:VALOR|VR\.?|ISS|INSS|IRRF?|IRPJ|PIS|COFINS|CSLL|JUROS|TAXA)\b/i.test(texto)) return simples[1].trim();
+    return texto.match(/(?:CONV[EÊ]NIO|CONVENIO)\s*(?:=|:|-|DO|DE)?\s*(.+?)(?:\s+N\s*\.?\s*F\s*[.:\-]?\s*\d+)?\s*\.?$/i)?.[1]?.trim() ?? "";
+  };
+  for (const r of receitas) {
+    if (!r.doc || (r.natureza && r.natureza !== "liquido")) continue;
+    const nome = nomeRecebimento(r.historico);
+    if (!nome) continue;
+    const chave = docNormal(r.doc);
+    const nomes = convenios.get(chave) ?? new Set<string>();
+    nomes.add(nome.toUpperCase());
+    convenios.set(chave, nomes);
+  }
   return receitas.map(r => {
     const historicoOriginal = r.historico.trim();
-    const nomeComNota = historicoOriginal.match(/^(.+?)\s+N\s*\.?\s*F\s*[.:\-]?\s*(\d+(?:\s*[/-]\s*\d+)*)\s*\.?$/i);
-    const recebimentoSimples = !r.natureza && nomeComNota && !/^(?:VALOR|VR\.?|ISS|INSS|IRRF?|IRPJ|PIS|COFINS|CSLL|JUROS|TAXA)\b/i.test(historicoOriginal);
-    const historico = recebimentoSimples
-      ? `VALOR RECEBIDO NF ${r.doc} DO CONVÊNIO ${nomeComNota[1].trim().toUpperCase()} REFERENTE SERVIÇOS PRESTADOS.`
-      : r.historico;
+    const direto = (!r.natureza || r.natureza === "liquido") ? nomeRecebimento(historicoOriginal) : "";
+    const candidatos = r.doc ? convenios.get(docNormal(r.doc)) : undefined;
+    const nomeNoImposto = r.natureza && r.natureza !== "liquido" && r.doc
+      ? historicoOriginal.match(/\b(?:A|À)\s+RECUPERAR\s+(.+?)\s+N\s*\.?\s*F\s*[.:\-]?\s*\d+\s*\.?$/i)?.[1]?.trim() ?? ""
+      : "";
+    const nome = direto || (candidatos?.size === 1 ? [...candidatos][0] : "") || (!candidatos?.size ? nomeNoImposto : "");
+    const particular = /\b(?:PIX|PARTICULAR|CART[AÃ]O|PESSOA F[IÍ]SICA)\b/i.test(historicoOriginal);
+    const natureza = r.natureza ?? (direto ? "liquido" : null);
+    const historico = nome && natureza && !particular ? historicoMapa(natureza, nome, r.doc) : r.historico;
     return {
     data: r.data, valor: r.valor / 100, debito: null, credito: null, doc: r.doc,
     historico, cliente: r.nome, natureza: r.natureza ?? undefined,
+    ...(!particular && r.natureza && r.natureza !== "liquido" && !nome ? { avisoRevisao: "Não foi possível identificar com segurança o convênio deste imposto. Histórico original preservado para conferência." } : {}),
     ...(r.data < 36526 ? { avisoData: `Data atípica na aba ${r.origem.aba}, linha ${r.origem.linha}.` } : {}),
     };
   });
