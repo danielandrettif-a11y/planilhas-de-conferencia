@@ -17,7 +17,7 @@ describe("navegação das áreas", () => {
     expect(screen.queryByRole("button", { name: /^Férias/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Autônomo/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Extrato bancário/ }));
-    for (const name of ["Recebimentos Bancários", "Separador de tarifas e Cielo"]) {
+    for (const name of ["Recebimentos Bancários", "Separador de lançamentos"]) {
       fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
       fireEvent.click(screen.getByRole("button", { name: "Voltar para Extrato bancário" }));
     }
