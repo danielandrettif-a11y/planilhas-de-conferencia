@@ -1,13 +1,13 @@
 import {useEffect,useRef,useState} from "react";
-import {lerExtrato,linhasImportacao,type RegistroExtrato,type LinhaExtrato} from "@/lib/extrato";
+import {lerExtrato,filtrarExtrato,linhasImportacaoPorBusca,type RegistroExtrato,type LinhaExtrato} from "@/lib/extrato";
 
 const botao="rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50";
 
 export default function SimplificadorExtrato(){
- const [comp,setComp]=useState(""),[registros,setRegistros]=useState<RegistroExtrato[]>([]),[erro,setErro]=useState(""),[status,setStatus]=useState(""),[ocupado,setOcupado]=useState(false);
+ const [comp,setComp]=useState(""),[busca,setBusca]=useState(""),[registros,setRegistros]=useState<RegistroExtrato[]>([]),[erro,setErro]=useState(""),[status,setStatus]=useState(""),[ocupado,setOcupado]=useState(false);
  const versao=useRef(0),campo=useRef<HTMLInputElement>(null),urls=useRef(new Set<string>());
  useEffect(()=>()=>{versao.current++;urls.current.forEach(u=>URL.revokeObjectURL(u));},[]);
- function limpar(){versao.current++;setRegistros([]);setComp("");setErro("");setStatus("");setOcupado(false);if(campo.current)campo.current.value="";}
+ function limpar(){versao.current++;setRegistros([]);setComp("");setBusca("");setErro("");setStatus("");setOcupado(false);if(campo.current)campo.current.value="";}
  async function ler(arquivo:File){
   const v=++versao.current;setRegistros([]);setErro("");setStatus("");setOcupado(true);let bytes:Uint8Array|undefined;let convertido:Uint8Array|undefined;
   try{
@@ -23,35 +23,40 @@ export default function SimplificadorExtrato(){
   finally{bytes?.fill(0);convertido?.fill(0);if(v===versao.current)setOcupado(false);}
  }
  async function baixar(){
-  if(!registros.some(r=>r.classificacao!=="nenhum")||ocupado)return;const v=++versao.current;setOcupado(true);setErro("");let bytes:Uint8Array|undefined;
+  if(!selecionados.length||ocupado)return;const v=++versao.current;setOcupado(true);setErro("");let bytes:Uint8Array|undefined;
   try{
-   const lanc=linhasImportacao(registros,comp,null);const ExcelJS=(await import("exceljs")).default;if(v!==versao.current)return;
+   const lanc=linhasImportacaoPorBusca(selecionados,comp);const ExcelJS=(await import("exceljs")).default;if(v!==versao.current)return;
    const w=new ExcelJS.Workbook(),imp=w.addWorksheet("Importacao");
    imp.addRow(["DATA","VALOR","DEBITO","CREDITO","Doc","HISTORICO"]);
-   lanc.forEach(r=>imp.addRow([r.data,r.valor,r.debito,r.credito,r.doc,r.historico]));
+   lanc.forEach((r,i)=>{const linha=imp.addRow([r.data,r.valor,r.debito,r.credito,r.doc,r.historico]);linha.getCell(2).note=selecionados[i].valor<0?"Saída no extrato bancário.":"Entrada no extrato bancário.";});
    imp.getColumn(1).numFmt="dd/mm/yyyy";imp.getColumn(2).numFmt="#,##0.00";imp.getColumn(5).numFmt="@";[15,20,14,14,20,100].forEach((n,i)=>imp.getColumn(i+1).width=n);
    imp.views=[{state:"frozen",ySplit:1}];imp.getRow(1).font={bold:true};
    bytes=new Uint8Array(await w.xlsx.writeBuffer() as unknown as ArrayBuffer);if(v!==versao.current)return;
-   const u=URL.createObjectURL(new Blob([bytes as BlobPart],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));urls.current.add(u);const a=document.createElement("a");a.href=u;a.download=`Tarifas e Cielo ${comp.replace("/","-")}.xlsx`;document.body.appendChild(a);try{a.click();}finally{a.remove();setTimeout(()=>{URL.revokeObjectURL(u);urls.current.delete(u);},1000);}
-   setRegistros([]);setComp("");if(campo.current)campo.current.value="";setStatus(`Download iniciado: ${lanc.length} lançamentos. Preencha a conta bancária na aba Importacao.`);
+   const u=URL.createObjectURL(new Blob([bytes as BlobPart],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));urls.current.add(u);const a=document.createElement("a");a.href=u;a.download="Lancamentos filtrados - Importacao.xlsx";document.body.appendChild(a);try{a.click();}finally{a.remove();setTimeout(()=>{URL.revokeObjectURL(u);urls.current.delete(u);},1000);}
+   setRegistros([]);setComp("");setBusca("");if(campo.current)campo.current.value="";setStatus(`Download iniciado: ${lanc.length} lançamentos. Confira e preencha as contas na aba Importacao.`);
   }catch(e){if(v===versao.current)setErro(e instanceof Error?e.message:"Não foi possível gerar a planilha.");}
   finally{bytes?.fill(0);if(v===versao.current)setOcupado(false);}
  }
- const valido=/^(0[1-9]|1[0-2])\/\d{4}$/.test(comp);
- const selecionados=registros.filter(r=>r.classificacao!=="nenhum").length;
+ const selecionados=filtrarExtrato(registros,busca);
+ const precisaComp=selecionados.some(r=>r.classificacao==="pessoa-fisica");
+ const valido=!precisaComp||/^(0[1-9]|1[0-2])\/\d{4}$/.test(comp);
  return <section className="space-y-5">
-  <div><h1 className="text-3xl font-semibold">Separador de tarifas e Cielo</h1><p className="mt-2 text-muted-foreground">Separe tarifas e vendas Cielo do extrato para importação.</p></div>
+  <div><h1 className="text-3xl font-semibold">Separador de lançamentos</h1><p className="mt-2 text-muted-foreground">Busque palavras no histórico do extrato e gere uma planilha para importação.</p></div>
   <div className="space-y-4 rounded-2xl border bg-card p-5">
-   <label className="block text-sm font-medium">Competência (MM/AAAA)<input inputMode="numeric" placeholder="10/2026" maxLength={7} value={comp} disabled={ocupado} onChange={e=>{const d=e.target.value.replace(/\D/g,"").slice(0,6);setComp(d.length>2?d.slice(0,2)+"/"+d.slice(2):d);}} className="mt-2 block w-full rounded-lg border bg-background p-3"/></label>
+   <label className="block text-sm font-medium">Palavras ou expressões para buscar<input placeholder="Ex.: tarifa, Cielo" value={busca} disabled={ocupado} onChange={e=>setBusca(e.target.value)} className="mt-2 block w-full rounded-lg border bg-background p-3"/></label>
+   <p className="text-sm text-muted-foreground">Separe as buscas por vírgula. Qualquer lançamento que contenha uma delas será incluído.</p>
    <label className="block text-sm font-medium">Extrato bancário em PDF ou Excel<input ref={campo} type="file" accept=".pdf,.xlsx,.xls,.ods,application/pdf" disabled={ocupado} onChange={e=>{const f=e.target.files?.[0];if(f)void ler(f);}} className="mt-2 block w-full rounded-lg border bg-background p-3"/></label>
-   <p className="text-sm text-muted-foreground">O PDF pode ser digitalizado. Confira o resultado; a conta do banco ficará em branco para preenchimento.</p>
+   <p className="text-sm text-muted-foreground">O PDF pode ser digitalizado. Confira os lançamentos e preencha as contas antes de importar.</p>
    <button type="button" className="text-sm underline" onClick={limpar}>Limpar / cancelar</button>
   </div>
   {!!registros.length&&<div className="space-y-4 rounded-2xl border bg-card p-5">
    <h2 className="text-lg font-semibold">Lançamentos identificados</h2>
-   <p className="text-sm">{registros.filter(r=>r.classificacao==="tarifa").length} tarifas · {registros.filter(r=>r.classificacao==="pessoa-fisica").length} vendas Cielo</p>
-   {!selecionados&&<p className="text-sm">Nenhuma tarifa ou venda Cielo identificada no extrato.</p>}
-   <button className={botao} type="button" disabled={!valido||ocupado||!selecionados} onClick={()=>void baixar()}>Gerar planilha de importação</button>
+   <p className="text-sm">{selecionados.length} lançamento(s) encontrado(s): {selecionados.filter(r=>r.valor<0).length} saída(s) e {selecionados.filter(r=>r.valor>0).length} entrada(s).</p>
+   {!busca.trim()&&<p className="text-sm">Digite uma palavra para filtrar o extrato.</p>}
+   {busca.trim()&&!selecionados.length&&<p className="text-sm">Nenhum lançamento encontrado para essa busca.</p>}
+   {!!selecionados.length&&<p className="text-sm text-muted-foreground">Tarifas e vendas Cielo reconhecidas usam os históricos e contas já configurados; os demais mantêm o histórico do extrato e ficam com as contas em branco. Os valores saem positivos, com uma observação na célula indicando se são entradas ou saídas; confira as contas antes de importar.</p>}
+   {precisaComp&&<label className="block text-sm font-medium">Competência das vendas Cielo (MM/AAAA)<input inputMode="numeric" placeholder="10/2026" maxLength={7} value={comp} disabled={ocupado} onChange={e=>{const d=e.target.value.replace(/\D/g,"").slice(0,6);setComp(d.length>2?d.slice(0,2)+"/"+d.slice(2):d);}} className="mt-2 block w-full rounded-lg border bg-background p-3"/></label>}
+   <button className={botao} type="button" disabled={!valido||ocupado||!selecionados.length} onClick={()=>void baixar()}>Gerar planilha de importação</button>
   </div>}
   {erro&&<p role="alert" className="rounded-xl bg-destructive/10 p-4 text-destructive">{erro}</p>}{status&&<p role="status" className="rounded-xl border bg-card p-4 text-sm">{status}</p>}
   <p className="text-xs text-muted-foreground">O processamento é feito no navegador.</p>

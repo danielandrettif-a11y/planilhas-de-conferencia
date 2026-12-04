@@ -97,3 +97,22 @@ export function linhasImportacao(registros:RegistroExtrato[],competencia:string,
  if(!/^(0[1-9]|1[0-2])\/\d{4}$/.test(competencia))throw Error("Informe a competência no formato MM/AAAA.");
  return registros.filter(r=>r.classificacao!=="nenhum").map(r=>({data:r.data,valor:Math.abs(r.valor)/100,debito:r.classificacao==="tarifa"?2646:contaBanco,credito:r.classificacao==="tarifa"?contaBanco:232,doc:r.documento,historico:r.classificacao==="tarifa"?"VALOR DEBITADO NESTA DATA REFERENTE TARIFA BANCARIA.":`VALOR RECEBIDO SERVIÇOS PRESTADOS A PESSOA FISICA REFERENTE MES ${competencia}`}));
 }
+
+/** A busca considera cada termo separado por vírgula ou ponto e vírgula. */
+export function filtrarExtrato(registros:RegistroExtrato[], busca:string):RegistroExtrato[] {
+ const termos=busca.split(/[,;\n]+/).map(chave).filter(Boolean);
+ if(!termos.length)return [];
+ return registros.filter(r=>termos.some(termo=>chave(r.descricao).includes(termo)));
+}
+
+export function linhasImportacaoPorBusca(registros:RegistroExtrato[], competencia:string) {
+ if(registros.some(r=>r.classificacao==="pessoa-fisica")&&!/^(0[1-9]|1[0-2])\/\d{4}$/.test(competencia))
+  throw Error("Informe a competência no formato MM/AAAA para os lançamentos de vendas Cielo.");
+ return registros.map(r=>({
+  data:r.data,valor:Math.abs(r.valor)/100,
+  debito:r.classificacao==="tarifa"?2646:null,
+  credito:r.classificacao==="pessoa-fisica"?232:null,
+  doc:r.documento,
+  historico:r.classificacao==="tarifa"?"VALOR DEBITADO NESTA DATA REFERENTE TARIFA BANCARIA.":r.classificacao==="pessoa-fisica"?`VALOR RECEBIDO SERVIÇOS PRESTADOS A PESSOA FISICA REFERENTE MES ${competencia}`:r.descricao,
+ }));
+}
