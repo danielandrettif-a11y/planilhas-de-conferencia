@@ -38,7 +38,7 @@ it("filtra termos e gera importação com os dados e contas adequados",async()=>
   expect([imp.getCell("B3").value,imp.getCell("C3").value,imp.getCell("D3").value,imp.getCell("F3").value]).toEqual([150,null,null,"PIX recebido"]);
   expect([imp.getCell("B4").value,imp.getCell("C4").value,imp.getCell("D4").value]).toEqual([150,null,232]);
   expect(imp.getCell("F4").value).toContain("10/2026");
-  expect(imp.getCell("B5").note).toBe("Saída no extrato bancário.");
+  expect(XLSX.read(b,{type:"buffer"}).Sheets.Importacao.B5.c[0].t).toBe("Saída no extrato bancário.");
   fireEvent.change(screen.getByLabelText(/palavras ou expressões/i),{target:{value:"tarifa"}});
   expect(screen.queryByRole("link",{name:"Baixar planilha"})).not.toBeInTheDocument();
  }finally{cleanup();vi.unstubAllGlobals();}
@@ -73,4 +73,19 @@ it("prepara um link para baixar as tarifas encontradas em um PDF",async()=>{
   expect(await screen.findByRole("link",{name:"Baixar planilha"})).toHaveAttribute("href","blob:tarifas");
   expect(screen.getByRole("status")).toHaveTextContent("20 lançamentos");
  }finally{cleanup();vi.unstubAllGlobals();}
+});
+
+it("mostra a etapa enquanto o PDF está sendo processado",async()=>{
+ let concluir!:(v:{saida:Uint8Array;paginasSemTexto:number[]})=>void;
+ pdfMock.convert.mockImplementation(()=>new Promise(resolve=>{concluir=resolve;}));
+ try{
+  render(<SimplificadorExtrato/>);
+  fireEvent.change(screen.getByLabelText(/extrato bancário em pdf ou excel/i),{target:{files:[new NodeFile(["pdf-ficticio"],"extrato.pdf")]}});
+  expect(await screen.findByRole("progressbar",{name:"Processamento em andamento"})).toBeInTheDocument();
+  expect(await screen.findByText("Lendo as páginas do PDF...")).toBeInTheDocument();
+  const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([["Data","Histórico","Valor"],["01/10/2026","Tarifa",-10]]),"Extrato");
+  concluir({saida:new Uint8Array(XLSX.write(w,{type:"buffer",bookType:"xlsx"})),paginasSemTexto:[]});
+  expect(await screen.findByText(/Digite uma palavra para filtrar/)).toBeInTheDocument();
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+ }finally{cleanup();}
 });

@@ -66,6 +66,7 @@ export async function pdfParaExcel(bytes: Uint8Array, progresso?: (mensagem:stri
     const grades = new Map<number, { valores: (string | number)[]; aviso: string }[]>();
     let linhasParaRevisao = 0;
     for (let n = 1; n <= pdf.numPages; n++) {
+      progresso?.(`Lendo página ${n} de ${pdf.numPages}...`);
       const pagina = await pdf.getPage(n);
       const viewport = pagina.getViewport({ scale: 1 });
       const conteudo = await pagina.getTextContent();
