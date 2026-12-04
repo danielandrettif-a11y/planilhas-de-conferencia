@@ -59,17 +59,23 @@ it("recebe PDF e informa quando páginas não puderam ser lidas",async()=>{
  }finally{cleanup();}
 });
 
-it("prepara um link para baixar as tarifas encontradas em um PDF",async()=>{
+it("libera o download das tarifas depois que o leitor de PDF transfere o buffer ao worker",async()=>{
  const w=XLSX.utils.book_new();
  XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([["Data","Histórico","Valor"],...Array.from({length:20},()=>["01/10/2026","Tarifa bancária",-10])]),"Planilha1");
- pdfMock.convert.mockResolvedValue({saida:new Uint8Array(XLSX.write(w,{type:"buffer",bookType:"xlsx"})),paginasSemTexto:[]});
+ pdfMock.convert.mockImplementation(async (bytes:Uint8Array)=>{
+  structuredClone(bytes,{transfer:[bytes.buffer as ArrayBuffer]});
+  return {saida:new Uint8Array(XLSX.write(w,{type:"buffer",bookType:"xlsx"})),paginasSemTexto:[]};
+ });
  vi.stubGlobal("URL",{createObjectURL:vi.fn(()=>"blob:tarifas"),revokeObjectURL:vi.fn()});vi.stubGlobal("Blob",NodeBlob);
  try{
   render(<SimplificadorExtrato/>);
   fireEvent.change(screen.getByLabelText(/palavras ou expressões/i),{target:{value:"tarifa"}});
   fireEvent.change(screen.getByLabelText(/extrato bancário em pdf ou excel/i),{target:{files:[new NodeFile(["pdf-ficticio"],"extrato.pdf")]}});
   expect(await screen.findByText(/20 lançamento\(s\) encontrado/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button",{name:"Gerar planilha de importação"}));
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  const gerar=screen.getByRole("button",{name:"Gerar planilha de importação"});
+  expect(gerar).toBeEnabled();
+  fireEvent.click(gerar);
   expect(await screen.findByRole("link",{name:"Baixar planilha"})).toHaveAttribute("href","blob:tarifas");
   expect(screen.getByRole("status")).toHaveTextContent("20 lançamentos");
  }finally{cleanup();vi.unstubAllGlobals();}

@@ -23,7 +23,12 @@ export default function SimplificadorExtrato(){
    const achados=lerExtrato(abas,!!livro.Workbook?.WBProps?.date1904);if(v!==versao.current)return;setRegistros(achados);
    if(semTexto.length)setStatus("Atenção: não foi possível identificar texto nas páginas "+semTexto.join(", ")+". Confira o arquivo original.");
   }catch(e){if(v===versao.current)setErro(e instanceof Error?e.message:"Não foi possível ler o extrato.");}
-  finally{bytes?.fill(0);convertido?.fill(0);if(v===versao.current){setOcupado(false);setEtapa("");}}
+  finally{
+   if(v===versao.current){setOcupado(false);setEtapa("");}
+   // O PDF.js pode transferir o buffer de entrada ao worker e invalidar esta cópia.
+   if(bytes?.byteLength)bytes.fill(0);
+   if(convertido?.byteLength)convertido.fill(0);
+  }
  }
  async function baixar(){
   if(!selecionados.length||ocupado)return;const v=++versao.current;limparDownload();setOcupado(true);setEtapa("Preparando os lançamentos...");setErro("");setStatus("");let bytes:Uint8Array|undefined;
