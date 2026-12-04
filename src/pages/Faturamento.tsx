@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { converterGrupoFaturamento, type Linha, type ResultadoFaturamento, type LancamentoFaturamento } from "@/lib/faturamento";
-import { transformarReceita, conciliarReceita } from "@/lib/receitaFaturamento";
+import { transformarReceita } from "@/lib/receitaFaturamento";
 import { identificarReceitasFaturamento, identificarMapasFaturamento } from "@/lib/normalizadorFaturamento";
 
 const painel = "space-y-4 rounded-2xl border bg-card p-6";
@@ -16,7 +16,7 @@ type Mapa = {
 };
 
 export default function Faturamento() {
-  const [modo, setModo] = useState<"receita" | "mapa" | "ambos">("mapa");
+  const [modo, setModo] = useState<"receita" | "mapa">("mapa");
   const [receitas, setReceitas] = useState<{ aba: number; nome: string; erro: string; lancamentos: LancamentoFaturamento[] }[]>([]);
   const [receitaSelecionada, setReceitaSelecionada] = useState<number | null>(null);
   const [mapas, setMapas] = useState<Mapa[]>([]);
@@ -92,7 +92,7 @@ export default function Faturamento() {
         linha.some(valor => valor != null && String(valor).trim()),
       )));
       if ((modo !== "receita" && !encontrados.length) || (modo !== "mapa" && !receitasEncontradas.length)) {
-        setErro(modo === "ambos" ? "O arquivo precisa conter uma aba de receita e um mapa reconhecíveis." : modo === "receita" ? "Nenhuma aba de receita reconhecida." : "Nenhum mapa de faturamento encontrado. Anexe uma planilha com fornecedor ou convênio, data, NF, impostos e valor líquido.");
+        setErro(modo === "receita" ? "Nenhuma aba de receita reconhecida." : "Nenhum mapa de faturamento encontrado. Anexe uma planilha com fornecedor ou convênio, data, NF, impostos e valor líquido.");
         return;
       }
 
@@ -122,8 +122,7 @@ export default function Faturamento() {
   async function baixar() {
     if (ocupado || (modo !== "receita" && !mapa?.resultado) || (modo !== "mapa" && (!receita || receita.erro))) return;
     const lancamentosMapa = modo === "receita" ? [] : mapa!.resultado!.pj;
-    const conciliacao = modo === "ambos" ? conciliarReceita(lancamentosMapa, receita!.lancamentos) : null;
-    const lancamentosReceita = modo === "mapa" ? [] : conciliacao?.restantes ?? receita!.lancamentos;
+    const lancamentosReceita = modo === "mapa" ? [] : receita!.lancamentos;
     const particulares = lancamentosReceita.filter(l => /\b(?:PIX|PARTICULAR)\b/i.test(l.historico));
     const outrasReceitas = lancamentosReceita.filter(l => !/\b(?:PIX|PARTICULAR)\b/i.test(l.historico));
     const atual = ++versao.current;
@@ -140,8 +139,7 @@ export default function Faturamento() {
       sh.addRow(["DATA", "VALOR", "DEBITO", "CREDITO", "Doc", "HISTORICO"]);
       const lancamentos = [...lancamentosMapa, ...outrasReceitas, ...particulares];
       for (const [indice, { data, valor, doc, historico, avisoData, avisoRevisao }] of lancamentos.entries()) {
-        if ((modo === "ambos" && lancamentosMapa.length && outrasReceitas.length && indice === lancamentosMapa.length) ||
-            (particulares.length && (lancamentosMapa.length || outrasReceitas.length) && indice === lancamentosMapa.length + outrasReceitas.length)) sh.addRow([]);
+        if (particulares.length && (lancamentosMapa.length || outrasReceitas.length) && indice === lancamentosMapa.length + outrasReceitas.length) sh.addRow([]);
         const linha = sh.addRow([data, valor, null, null, doc, historico]);
         if (avisoRevisao) {
           linha.getCell(6).font = { color: { argb: "FFC00000" }, bold: true };
@@ -194,7 +192,7 @@ export default function Faturamento() {
 
     <fieldset className={painel} disabled={ocupado !== null}>
       <legend className="px-1 font-semibold">O que você quer importar?</legend>
-      {([["receita", "Receita"], ["mapa", "Mapa"], ["ambos", "Receita + Mapa"]] as const).map(([valor, rotulo]) =>
+      {([["receita", "Receita"], ["mapa", "Mapa"]] as const).map(([valor, rotulo]) =>
         <label key={valor} className="mr-5 inline-flex items-center gap-2"><input type="radio" name="modo" checked={modo === valor} onChange={() => { limpar(); setModo(valor); }} />{rotulo}</label>)}
     </fieldset>
     <div className={painel}>
@@ -232,14 +230,12 @@ export default function Faturamento() {
     </fieldset>}
 
     {mapa?.erro && <p role="alert" className="rounded-xl bg-destructive/10 p-4 text-destructive">{mapa.erro}</p>}
-    {((modo === "receita" && receita && !receita.erro) || (modo === "mapa" && mapa?.resultado) ||
-      (modo === "ambos" && mapa?.resultado && receita && !receita.erro)) && <div className={painel}>
+    {((modo === "receita" && receita && !receita.erro) || (modo === "mapa" && mapa?.resultado)) && <div className={painel}>
       {mapa?.resultado && modo !== "receita" && <div><h2 className="text-lg font-semibold">{mapa.nome}</h2><p>{mapa.notas} registro(s) no mapa.</p></div>}
-      {receita && modo !== "mapa" && <p>{receita.nome} · {receita.lancamentos.length} lançamento(s) de receita.</p>}
-      {modo === "ambos" && mapa?.resultado && receita && (() => {
-        const c = conciliarReceita(mapa.resultado.pj, receita.lancamentos);
-        return <p className="text-sm">{c.duplicados} correspondência(s) já constam no mapa. {c.revisar} possível(is) repetição(ões) destacada(s) no Excel para conferência.</p>;
-      })()}
+      {receita && modo !== "mapa" && <>
+        <p>{receita.nome} · {receita.lancamentos.length} lançamento(s) de receita.</p>
+        {receita.lancamentos.some(l => l.avisoRevisao) && <p className="text-sm text-amber-700">Alguns impostos não têm convênio identificado com segurança. Os históricos originais foram mantidos e marcados para conferência no Excel.</p>}
+      </>}
       {mapa?.resultado && modo !== "receita" && mapa.resultado.divergencias > 0 && <p className="text-sm text-amber-700">{mapa.resultado.divergencias} registro(s) com diferença entre o bruto e os valores do mapa. Confira o original.</p>}
       {!!mapa?.semNota && modo !== "receita" && <p className="text-sm text-amber-700">{mapa.semNota} registro(s) do mapa sem número de NF. A coluna Doc ficará em branco nesses lançamentos.</p>}
       <p className="text-sm text-muted-foreground">Preencha as contas de débito e crédito antes de importar.</p>
