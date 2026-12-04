@@ -13,17 +13,19 @@ import Faturamento from "./Faturamento";
 import Recebimentos from "./Recebimentos";
 import ConversorArquivos from "./ConversorArquivos";
 import SimplificadorExtrato from "./SimplificadorExtrato";
+import DecimoTerceiroMensal from "./DecimoTerceiroMensal";
 
 declare const __SITE_BUILD_TIME__: string;
 const ultimaAtualizacao = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }).format(new Date(__SITE_BUILD_TIME__));
 
 type Area = "inicio" | "conferencias" | "lancamento";
-type ModuleId = "folha" | "ferias" | "autonomo" | "faturamento" | "desacoplador" | "recebimentos" | "conversor" | "extrato";
+type ModuleId = "folha" | "ferias" | "autonomo" | "decimo" | "faturamento" | "desacoplador" | "recebimentos" | "conversor" | "extrato";
 
 const modules = [
   { id: "folha", title: "Folha de pagamento", description: "Organize os lançamentos da folha de pagamento.", icon: WalletCards },
   { id: "ferias", title: "Férias", description: "Prepare os lançamentos relacionados às férias.", icon: CalendarDays },
   { id: "autonomo", title: "Autônomo", description: "Organize os lançamentos de profissionais autônomos.", icon: HardHat },
+  { id: "decimo", title: "13º mensal", description: "Consulte a provisão mensal de 13º por empresa.", icon: CalendarDays },
   { id: "faturamento", title: "Faturamento", description: "Prepare os lançamentos de faturamento.", icon: ReceiptText },
   { id: "conversor", title: "Conversor PDF e Excel", description: "Converta PDF para Excel e Excel para PDF.", icon: FileSpreadsheet },
   { id: "extrato", title: "Separador de lançamentos", description: "Filtre lançamentos do extrato por palavras para importação.", icon: FileSpreadsheet },
@@ -32,7 +34,7 @@ const modules = [
 ] as const;
 
 const grupos = {
-  folha: { title: "Folha de pagamento", description: "Acesse folha, férias e autônomo.", icon: WalletCards, ids: ["folha", "ferias", "autonomo"] },
+  folha: { title: "Folha de pagamento", description: "Acesse folha, férias, autônomo e 13º mensal.", icon: WalletCards, ids: ["folha", "ferias", "autonomo", "decimo"] },
   banco: { title: "Extrato bancário", description: "Acesse recebimentos bancários e o separador de lançamentos.", icon: WalletCards, ids: ["recebimentos", "extrato"] },
   ferramentas: { title: "Ferramentas", description: "Acesse o conversor de arquivos e o desacoplador de PDF.", icon: Wrench, ids: ["conversor", "desacoplador"] },
 } as const;
@@ -119,7 +121,7 @@ const Dashboard = () => {
               <button type="button" onClick={() => setSelected(null)} className="mb-8 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar para {grupo ? grupos[grupo].title : "Lançamento"}
               </button>
-              {selected === "folha" ? <FolhaPagamento /> : selected === "autonomo" ? <Autonomo /> : selected === "ferias" ? <Ferias /> : selected === "desacoplador" ? <DesacopladorPdf /> : selected === "faturamento" ? <Faturamento /> : selected === "recebimentos" ? <Recebimentos /> : selected === "conversor" ? <ConversorArquivos /> : selected === "extrato" ? <SimplificadorExtrato /> : <div className="rounded-3xl border border-border bg-card p-8 shadow-[var(--shadow-soft)] sm:p-12">
+              {selected === "folha" ? <FolhaPagamento /> : selected === "autonomo" ? <Autonomo /> : selected === "ferias" ? <Ferias /> : selected === "decimo" ? <DecimoTerceiroMensal /> : selected === "desacoplador" ? <DesacopladorPdf /> : selected === "faturamento" ? <Faturamento /> : selected === "recebimentos" ? <Recebimentos /> : selected === "conversor" ? <ConversorArquivos /> : selected === "extrato" ? <SimplificadorExtrato /> : <div className="rounded-3xl border border-border bg-card p-8 shadow-[var(--shadow-soft)] sm:p-12">
                 <div className="mb-6 inline-flex rounded-2xl bg-primary/10 p-4 text-primary"><selectedModule.icon className="h-7 w-7" aria-hidden="true" /></div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Lançamento</p>
                 <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{selectedModule.title}</h1>
