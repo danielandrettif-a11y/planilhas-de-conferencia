@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  ArrowLeft, ArrowUpRight, CalendarDays, ChevronDown, ClipboardCheck, FileSpreadsheet,
-  FileText, Scissors, HardHat, Home, ReceiptText, ShieldCheck, WalletCards,
+  ArrowLeft, ArrowUpRight, CalendarDays, ClipboardCheck, FileSpreadsheet,
+  FileText, Scissors, HardHat, Home, ReceiptText, ShieldCheck, WalletCards, Wrench,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import Index from "./Index";
@@ -31,17 +31,23 @@ const modules = [
   { id: "desacoplador", title: "Desacoplador de PDF", description: "Separe documentos de várias empresas em PDFs individuais.", icon: Scissors },
 ] as const;
 
+const grupos = {
+  folha: { title: "Folha de pagamento", description: "Acesse folha, férias e autônomo.", icon: WalletCards, ids: ["folha", "ferias", "autonomo"] },
+  banco: { title: "Extrato bancário", description: "Acesse recebimentos bancários e o separador de tarifas e Cielo.", icon: WalletCards, ids: ["recebimentos", "extrato"] },
+  ferramentas: { title: "Ferramentas", description: "Acesse o conversor de arquivos e o desacoplador de PDF.", icon: Wrench, ids: ["conversor", "desacoplador"] },
+} as const;
+type GrupoId = keyof typeof grupos;
+
 const Dashboard = () => {
   const [area, setArea] = useState<Area>("inicio");
-  const [verMais, setVerMais] = useState(false);
-  const [menuFolha, setMenuFolha] = useState(false);
+  const [grupo, setGrupo] = useState<GrupoId | null>(null);
   const [selected, setSelected] = useState<ModuleId | null>(null);
   const selectedModule = modules.find((module) => module.id === selected);
 
   const changeArea = (next: Area) => {
     setArea(next);
     setSelected(null);
-    setMenuFolha(false);
+    setGrupo(null);
   };
 
   return (
@@ -111,7 +117,7 @@ const Dashboard = () => {
           {selectedModule ? (
             <section className="mx-auto max-w-3xl">
               <button type="button" onClick={() => setSelected(null)} className="mb-8 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar para {menuFolha ? "Folha de pagamento" : "Lançamento"}
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar para {grupo ? grupos[grupo].title : "Lançamento"}
               </button>
               {selected === "folha" ? <FolhaPagamento /> : selected === "autonomo" ? <Autonomo /> : selected === "ferias" ? <Ferias /> : selected === "desacoplador" ? <DesacopladorPdf /> : selected === "faturamento" ? <Faturamento /> : selected === "recebimentos" ? <Recebimentos /> : selected === "conversor" ? <ConversorArquivos /> : selected === "extrato" ? <SimplificadorExtrato /> : <div className="rounded-3xl border border-border bg-card p-8 shadow-[var(--shadow-soft)] sm:p-12">
                 <div className="mb-6 inline-flex rounded-2xl bg-primary/10 p-4 text-primary"><selectedModule.icon className="h-7 w-7" aria-hidden="true" /></div>
@@ -124,16 +130,16 @@ const Dashboard = () => {
                 </div>
               </div>}
             </section>
-          ) : menuFolha ? (
+          ) : grupo ? (
             <section>
-              <button type="button" onClick={() => setMenuFolha(false)} className="mb-8 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+              <button type="button" onClick={() => setGrupo(null)} className="mb-8 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar para Lançamento
               </button>
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Área de lançamento</p>
-              <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Folha de pagamento</h1>
-              <p className="mt-3 text-muted-foreground">Escolha uma opção para preparar seus lançamentos.</p>
+              <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{grupos[grupo].title}</h1>
+              <p className="mt-3 text-muted-foreground">Escolha a funcionalidade que deseja usar.</p>
               <div className="mt-9 grid gap-4 sm:grid-cols-2">
-                {modules.filter(module => module.id === "folha" || module.id === "ferias" || module.id === "autonomo").map(module => (
+                {modules.filter(module => (grupos[grupo].ids as readonly string[]).includes(module.id)).map(module => (
                   <button key={module.id} type="button" onClick={() => setSelected(module.id)} className="group flex min-h-44 flex-col items-start rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     <span className="flex w-full items-start justify-between"><span className="rounded-xl bg-primary/10 p-3 text-primary"><module.icon className="h-5 w-5" aria-hidden="true" /></span><ArrowUpRight className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" /></span>
                     <span className="mt-5 text-lg font-semibold">{module.title}</span>
@@ -146,26 +152,18 @@ const Dashboard = () => {
             <section>
               <div className="max-w-2xl">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Área de lançamento</p>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-4"><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">O que vamos lançar?</h1><button type="button" aria-expanded={verMais} aria-controls="funcionalidades-adicionais" onClick={() => setVerMais(v => !v)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-base font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span>{verMais ? "Ver menos" : "Ver mais"}</span><ChevronDown className={`h-5 w-5 transition-transform ${verMais ? "rotate-180" : ""}`} aria-hidden="true" /></button></div>
+                <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">O que vamos lançar?</h1>
                 <p className="mt-3 text-muted-foreground">Escolha uma área para acessar suas funcionalidades de lançamento.</p>
               </div>
               <div className="mt-9 grid gap-4 sm:grid-cols-2">
-                {modules.filter(module => module.id !== "recebimentos" && module.id !== "extrato" && module.id !== "ferias" && module.id !== "autonomo").map((module) => (
-                  <button key={module.id} type="button" onClick={() => module.id === "folha" ? setMenuFolha(true) : setSelected(module.id)} className="group flex min-h-44 flex-col items-start rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    <span className="flex w-full items-start justify-between"><span className="rounded-xl bg-primary/10 p-3 text-primary"><module.icon className="h-5 w-5" aria-hidden="true" /></span><ArrowUpRight className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" /></span>
-                    <span className="mt-5 text-lg font-semibold">{module.title}</span>
-                    <span className="mt-1 text-sm text-muted-foreground">{module.id === "folha" ? "Acesse folha, férias e autônomo." : module.description}</span>
+                {(["folha", "faturamento", "banco", "ferramentas"] as const).map(id => {
+                  const item = id === "faturamento" ? modules.find(module => module.id === "faturamento")! : grupos[id];
+                  return <button key={id} type="button" onClick={() => id === "faturamento" ? setSelected("faturamento") : setGrupo(id)} className="group flex min-h-44 flex-col items-start rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span className="flex w-full items-start justify-between"><span className="rounded-xl bg-primary/10 p-3 text-primary"><item.icon className="h-5 w-5" aria-hidden="true" /></span><ArrowUpRight className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" /></span>
+                    <span className="mt-5 text-lg font-semibold">{item.title}</span>
+                    <span className="mt-1 text-sm text-muted-foreground">{item.description}</span>
                   </button>
-                ))}
-              </div>
-              <div id="funcionalidades-adicionais">
-                {verMais && <div className="mt-4 grid gap-4 sm:grid-cols-2">{modules.filter(module => module.id === "recebimentos" || module.id === "extrato").map(module => (
-                  <button key={module.id} type="button" onClick={() => setSelected(module.id)} className="group flex min-h-44 flex-col items-start rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    <span className="flex w-full items-start justify-between"><span className="rounded-xl bg-primary/10 p-3 text-primary"><module.icon className="h-5 w-5" aria-hidden="true" /></span><ArrowUpRight className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" /></span>
-                    <span className="mt-5 text-lg font-semibold">{module.title}</span>
-                    <span className="mt-1 text-sm text-muted-foreground">{module.description}</span>
-                  </button>
-                ))}</div>}
+                })}
               </div>
             </section>
           )}
