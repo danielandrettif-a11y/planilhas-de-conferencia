@@ -74,21 +74,9 @@ export function sugerirPaginas(paginas: PaginaPdf[], empresas: string[]): Sugest
       sugestao.revisar = true;
     } else if (anterior) {
       sugestao.continuacao = anterior;
-      const anteriorImpresso = anteriorFisica?.paginaImpressa;
-      if (paginaImpressa !== undefined && anteriorImpresso !== undefined && paginaImpressa === anteriorImpresso + 1 && anteriorFisica?.empresa === anterior) {
-        sugestao.empresa = anterior;
-        sugestao.inferida = true;
-        sugestao.motivo = "Continuação pela numeração impressa consecutiva. Confira o titular.";
-      } else {
-        sugestao.revisar = true;
-        sugestao.motivo = "Possível continuação da empresa anterior. Revise para não pular páginas.";
-        // Reinício ou salto na numeração: não propagar a titularidade automaticamente.
-        if (paginaImpressa !== undefined && anteriorImpresso !== undefined && paginaImpressa !== anteriorImpresso + 1) {
-          anterior = undefined;
-          sugestao.continuacao = undefined;
-          sugestao.motivo = "Numeração impressa reiniciada ou descontínua. Revise o titular.";
-        }
-      }
+      sugestao.empresa = anterior;
+      sugestao.inferida = true;
+      sugestao.motivo = "Página sem identificação de empresa, atribuída à empresa da página anterior.";
     } else {
       sugestao.motivo = normalizarNomePdf(texto) ? "Empresa não identificada; página inicialmente excluída." : "Sem texto legível. Confira a página visualmente.";
     }
