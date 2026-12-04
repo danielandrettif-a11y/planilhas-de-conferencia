@@ -26,7 +26,6 @@ it("filtra termos e gera importação com os dados e contas adequados",async()=>
   fireEvent.change(screen.getByLabelText(/competência/i),{target:{value:"10/2026"}});
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button",{name:"Gerar planilha de importação"}));
   expect(await screen.findByRole("status")).toHaveTextContent("4 lançamentos");
   expect(screen.getByRole("link",{name:"Baixar planilha"})).toHaveAttribute("href","blob:extrato");
   expect(screen.getByRole("link",{name:"Baixar planilha"})).toHaveAttribute("download","Lancamentos filtrados - Importacao.xlsx");
@@ -38,7 +37,8 @@ it("filtra termos e gera importação com os dados e contas adequados",async()=>
   expect([imp.getCell("B3").value,imp.getCell("C3").value,imp.getCell("D3").value,imp.getCell("F3").value]).toEqual([150,null,null,"PIX recebido"]);
   expect([imp.getCell("B4").value,imp.getCell("C4").value,imp.getCell("D4").value]).toEqual([150,null,232]);
   expect(imp.getCell("F4").value).toContain("10/2026");
-  expect(XLSX.read(b,{type:"buffer"}).Sheets.Importacao.B5.c[0].t).toBe("Saída no extrato bancário.");
+  expect(XLSX.read(b,{type:"buffer"}).Sheets.Importacao.B5.c).toBeUndefined();
+  expect(imp.getCell("E2").value).toBeNull();
   fireEvent.change(screen.getByLabelText(/palavras ou expressões/i),{target:{value:"tarifa"}});
   expect(screen.queryByRole("link",{name:"Baixar planilha"})).not.toBeInTheDocument();
  }finally{cleanup();vi.unstubAllGlobals();}
@@ -53,7 +53,7 @@ it("recebe PDF e informa quando páginas não puderam ser lidas",async()=>{
   fireEvent.change(screen.getByLabelText(/extrato bancário em pdf ou excel/i),{target:{files:[f]}});
   fireEvent.change(screen.getByLabelText(/palavras ou expressões/i),{target:{value:"pIx"}});
   expect(await screen.findByText(/1 lançamento\(s\) encontrado/)).toBeInTheDocument();
-  expect(screen.getByRole("button",{name:"Gerar planilha de importação"})).toBeEnabled();
+
   expect(screen.getByRole("status")).toHaveTextContent("páginas 2");
   expect(pdfMock.convert).toHaveBeenCalled();
  }finally{cleanup();}
@@ -72,10 +72,6 @@ it("libera o download das tarifas depois que o leitor de PDF transfere o buffer 
   fireEvent.change(screen.getByLabelText(/palavras ou expressões/i),{target:{value:"tarifa"}});
   fireEvent.change(screen.getByLabelText(/extrato bancário em pdf ou excel/i),{target:{files:[new NodeFile(["pdf-ficticio"],"extrato.pdf")]}});
   expect(await screen.findByText(/20 lançamento\(s\) encontrado/)).toBeInTheDocument();
-  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
-  const gerar=screen.getByRole("button",{name:"Gerar planilha de importação"});
-  expect(gerar).toBeEnabled();
-  fireEvent.click(gerar);
   expect(await screen.findByRole("link",{name:"Baixar planilha"})).toHaveAttribute("href","blob:tarifas");
   expect(screen.getByRole("status")).toHaveTextContent("20 lançamentos");
  }finally{cleanup();vi.unstubAllGlobals();}

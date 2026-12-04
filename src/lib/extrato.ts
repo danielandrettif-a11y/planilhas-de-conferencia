@@ -112,7 +112,7 @@ export function linhasImportacaoPorBusca(registros:RegistroExtrato[], competenci
   data:r.data,valor:Math.abs(r.valor)/100,
   debito:r.classificacao==="tarifa"?2646:null,
   credito:r.classificacao==="pessoa-fisica"?232:null,
-  doc:r.documento,
+  doc:r.classificacao==="tarifa"?"":r.documento,
   historico:r.classificacao==="tarifa"?"VALOR DEBITADO NESTA DATA REFERENTE TARIFA BANCARIA.":r.classificacao==="pessoa-fisica"?`VALOR RECEBIDO SERVIÇOS PRESTADOS A PESSOA FISICA REFERENTE MES ${competencia}`:r.descricao,
  }));
 }
