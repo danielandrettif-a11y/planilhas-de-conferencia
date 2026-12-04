@@ -16,16 +16,18 @@ describe("navegação das áreas", () => {
     }
     expect(screen.queryByRole("button", { name: /^Férias/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Autônomo/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Conversor PDF e Excel/ })).toBeVisible();
-    expect(screen.queryByText("Recebimentos Bancários")).not.toBeInTheDocument();
-    expect(screen.queryByText("Separador de tarifas e Cielo")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Recebimentos Bancários/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Ver mais" }));
-    expect(screen.getByRole("button", { name: /Recebimentos Bancários/ })).toBeVisible();
-    expect(screen.getByRole("button", { name: /Separador de tarifas e Cielo/ })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Ver menos" }));
-    expect(screen.queryByText("Recebimentos Bancários")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Recebimentos Bancários/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Extrato bancário/ }));
+    for (const name of ["Recebimentos Bancários", "Separador de tarifas e Cielo"]) {
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
+      fireEvent.click(screen.getByRole("button", { name: "Voltar para Extrato bancário" }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Voltar para Lançamento" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Ferramentas/ }));
+    for (const name of ["Conversor PDF e Excel", "Desacoplador de PDF"]) {
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
+      fireEvent.click(screen.getByRole("button", { name: "Voltar para Ferramentas" }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Voltar para Lançamento" }));
     fireEvent.click(screen.getByRole("button", { name: /Folha de pagamento/ }));
     for (const name of ["Folha de pagamento", "Férias", "Autônomo"]) {
       expect(screen.getByRole("button", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
