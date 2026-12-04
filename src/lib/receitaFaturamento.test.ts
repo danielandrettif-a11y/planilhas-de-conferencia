@@ -64,3 +64,15 @@ it("preserva impostos sem convênio identificável e sinaliza a conferência",()
  expect(resultado[0].avisoRevisao).toContain("convênio");
  expect(resultado[1].historico).toBe("PIX PESSOA EXEMPLO");
 });
+
+it("padroniza IR retido com convênio explícito e mantém IRPJ separado",()=>{
+ const linhas=[["DÉB.","CRÉD.","VALOR","DIA","HISTÓRICO"],
+  [253,1715,5,"01/10/2026","Valor do IR\\Retido   Do IMNE"],
+  [253,1715,6,"01/10/2026","Valor do IRRF Retido Do EXEMPLO NF 2293"],
+  [253,1715,7,"01/10/2026","VALOR IRPJ NF 2293"],
+  [28,1715,100,"01/10/2026","EMPRESA EXEMPLO NF 2293"]];
+ const saida=transformarReceita(identificarReceitasFaturamento([linhas],false,[0])[0].receitas);
+ expect(saida[0].historico).toBe("VALOR IRRF RETIDO NA FONTE DO CONVÊNIO IMNE REFERENTE SERVIÇOS PRESTADOS.");
+ expect(saida[1].historico).toBe("VALOR IRRF RETIDO NA FONTE NF 2293 DO CONVÊNIO EMPRESA EXEMPLO REFERENTE SERVIÇOS PRESTADOS.");
+ expect(saida[2].historico).toContain("VALOR I.R.P.J. À REC-ÓRG. PÚBLICO.");
+});

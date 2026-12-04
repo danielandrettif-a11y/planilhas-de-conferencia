@@ -27,7 +27,10 @@ export function transformarReceita(receitas: ReceitaNormalizada[]): LancamentoFa
     const nomeNoImposto = r.natureza && r.natureza !== "liquido" && r.doc
       ? historicoOriginal.match(/\b(?:A|À)\s+RECUPERAR\s+(.+?)\s+N\s*\.?\s*F\s*[.:\-]?\s*\d+\s*\.?$/i)?.[1]?.trim() ?? ""
       : "";
-    const nome = direto || (candidatos?.size === 1 ? [...candidatos][0] : "") || (!candidatos?.size ? nomeNoImposto : "");
+    const nomeIrRetido = r.natureza === "irf"
+      ? historicoOriginal.match(/\bI\s*\.?\s*R(?:\s*\.?\s*R?\s*\.?\s*F)?\b[\s\\/.-]*RETID[OA]\s+(?:DO|DA|DE)\s+(.+?)(?:\s+N\s*\.?\s*F\s*[.:\-]?\s*\d+)?\s*\.?$/i)?.[1]?.trim() ?? ""
+      : "";
+    const nome = direto || (candidatos?.size === 1 ? [...candidatos][0] : "") || (!candidatos?.size ? nomeNoImposto || nomeIrRetido : "");
     const particular = /\b(?:PIX|PARTICULAR|CART[AÃ]O|PESSOA F[IÍ]SICA)\b/i.test(historicoOriginal);
     const natureza = r.natureza ?? (direto ? "liquido" : null);
     const historico = nome && natureza && !particular ? historicoMapa(natureza, nome, r.doc) : r.historico;
