@@ -76,3 +76,16 @@ it("padroniza IR retido com convênio explícito e mantém IRPJ separado",()=>{
  expect(saida[1].historico).toBe("VALOR IRRF RETIDO NA FONTE NF 2293 DO CONVÊNIO EMPRESA EXEMPLO REFERENTE SERVIÇOS PRESTADOS.");
  expect(saida[2].historico).toContain("VALOR I.R.P.J. À REC-ÓRG. PÚBLICO.");
 });
+
+it("padroniza ISS com pontos e convênio no histórico, usando a NF da coluna",()=>{
+ const linhas=[["DÉB.","CRÉD.","VALOR","DIA","DOC","HISTÓRICO"],
+  [253,1715,5,"01/10/2026","4978","Valor do I.S.S. À Recuperar DO IMNE"],
+  [253,1715,6,"01/10/2026","4956","Valor do I.S.S. À Recuperar do Plano Ases"],
+  [253,1715,7,"01/10/2026","4866","Valor do I.S.S. À Recuperar DO Unimed Campos"]];
+ const saida=transformarReceita(identificarReceitasFaturamento([linhas],false,[0])[0].receitas);
+ expect(saida.map(x=>x.historico)).toEqual([
+  "VALOR DO I.S.S. Á RECUPERAR NF 4978 DO CONVÊNIO IMNE REFERENTE SERVIÇOS PRESTADOS.",
+  "VALOR DO I.S.S. Á RECUPERAR NF 4956 DO CONVÊNIO PLANO ASES REFERENTE SERVIÇOS PRESTADOS.",
+  "VALOR DO I.S.S. Á RECUPERAR NF 4866 DO CONVÊNIO UNIMED CAMPOS REFERENTE SERVIÇOS PRESTADOS.",
+ ]);
+});
