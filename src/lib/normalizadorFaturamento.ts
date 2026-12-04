@@ -183,6 +183,7 @@ function naturezaHistorico(h:string):Natureza|null{
  if(/\bI\s*\.?\s*R\s*\.?\s*P\s*\.?\s*J\b/.test(n))return "irpj";
  if(/\bI\s*\.?\s*R\s*\.?\s*R?\s*\.?\s*F\b/.test(n))return "irf";
  if(/\bI\s*\.?\s*R\b[\s\\/.-]*(?:RETID[OA]|NA\s+FONTE)\b/.test(n))return "irf";
+ if(/\bI\s*\.?\s*S\s*\.?\s*S\b/.test(n))return "iss";
  for(const k of ["cofins","csll","pis","iss","inss","juros","taxas"] as const)if(new RegExp("\\b"+k.toUpperCase()+"\\b").test(n))return k;
  if(/RECEB|CREDIT|QUITAC|ANTEC/.test(n))return "liquido";
  return null;
