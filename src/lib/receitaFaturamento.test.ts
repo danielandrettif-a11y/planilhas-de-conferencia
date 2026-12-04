@@ -12,7 +12,7 @@ it("mantém lançamentos com NF igual de clientes diferentes para conferência",
   expect(resultado.restantes[0].avisoRevisao).toContain("Possível lançamento");
 });
 
-it("padroniza o recebimento simples sem alterar os históricos de impostos", () => {
+it("padroniza recebimentos e impostos com o mesmo convênio da nota", () => {
  const linhas = [
   ["DÉB.", "CRÉD.", "VALOR", "DIA", "HISTÓRICO"],
   [28, 1715, 5234, "01/10/2026", "PLANO DE SAUDE EXEMPLO LTDA NF. 263"],
@@ -24,9 +24,9 @@ it("padroniza o recebimento simples sem alterar os históricos de impostos", () 
  const saida = transformarReceita(resultado.receitas);
  expect(saida.map(l => l.historico)).toEqual([
   "VALOR RECEBIDO NF 263 DO CONVÊNIO PLANO DE SAUDE EXEMPLO LTDA REFERENTE SERVIÇOS PRESTADOS.",
-  "VALOR DO ISS A RECUPERAR PLANO DE SAUDE NF. 263",
+  "VALOR DO I.S.S. Á RECUPERAR NF 263 DO CONVÊNIO PLANO DE SAUDE EXEMPLO LTDA REFERENTE SERVIÇOS PRESTADOS.",
   "VALOR RECEBIDO NF 264 DO CONVÊNIO PLANO DE SAUDE EXEMPLO LTDA REFERENTE SERVIÇOS PRESTADOS.",
-  "VALOR DO ISS A RECUPERAR PLANO DE SAUDE NF. 264",
+  "VALOR DO I.S.S. Á RECUPERAR NF 264 DO CONVÊNIO PLANO DE SAUDE EXEMPLO LTDA REFERENTE SERVIÇOS PRESTADOS.",
  ]);
  expect(saida.every(l => l.debito === null && l.credito === null)).toBe(true);
  expect(saida.map(l => l.doc)).toEqual(["263", "263", "264", "264"]);
@@ -55,4 +55,12 @@ it("mantém retenção sem identificação suficiente e sinaliza a possível rep
  expect(resultado.duplicados).toBe(0);
  expect(resultado.revisar).toBe(1);
  expect(resultado.restantes).toHaveLength(1);
+});
+
+it("preserva impostos sem convênio identificável e sinaliza a conferência",()=>{
+ const linhas=[["DÉB.","CRÉD.","VALOR","DIA","HISTÓRICO"],[253,1715,5,"01/10/2026","VALOR DO ISS NF 999"],[28,1715,10,"01/10/2026","PIX PESSOA EXEMPLO"]];
+ const resultado=transformarReceita(identificarReceitasFaturamento([linhas],false,[0])[0].receitas);
+ expect(resultado[0].historico).toBe("VALOR DO ISS NF 999");
+ expect(resultado[0].avisoRevisao).toContain("convênio");
+ expect(resultado[1].historico).toBe("PIX PESSOA EXEMPLO");
 });
