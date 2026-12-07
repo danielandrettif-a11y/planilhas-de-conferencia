@@ -1,7 +1,7 @@
 import { baixarPdf, baixarZip, separarPdf, nomeArquivo, nomeZip, nomeInternoZip, abreviarEmpresaZip, type ArquivoZip } from "@/lib/arquivos";
 import { SeletorEmpresas, PainelLote, useSelecaoEmpresas, resolverLote, baixarLote, type ItemLote } from "@/components/SelecaoEmpresas";
 import { useEffect, useRef, useState } from "react";
-import { lancarAutonomos, lerAutonomos, type EmpresaAutonomo } from "@/lib/autonomo";
+import { avisoInssAutonomos, lancarAutonomos, lerAutonomos, type EmpresaAutonomo } from "@/lib/autonomo";
 
 const input="mt-2 h-11 w-full rounded-lg border border-input bg-background px-3 outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const normalizar=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().trim();
@@ -85,8 +85,10 @@ export default function Autonomo() {
     </div>
     {loading&&<p role="status">Lendo o PDF...</p>}{erro&&<p role="alert" className="rounded-xl bg-destructive/10 p-4 text-destructive">{erro}</p>}
     {lote.length>0&&<PainelLote itens={lote} gerando={gerandoZip} baixar={()=>void baixarTodas()} aviso="Confira possíveis lançamentos de pró-labore em cada planilha. Ajuste as contas e históricos e apague as 5 linhas de aviso antes de importar." />}
+    {lote.some(i=>i.resultado&&avisoInssAutonomos(i.resultado.pessoas))&&<div role="note" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm"><strong>Atenção — campos de INSS:</strong><ul className="mt-2 list-disc pl-5">{lote.map(i=>{const aviso=i.resultado?avisoInssAutonomos(i.resultado.pessoas):"";return aviso?<li key={i.consulta}>{i.empresa?.nome ?? i.consulta}: {aviso}</li>:null;})}</ul></div>}
     {resultado&&calculo&&<div className="space-y-4 rounded-2xl border bg-card p-6"><h2 className="text-xl font-semibold">Conferência: {resultado.codigo} — {resultado.nome}</h2>
       <p>{resultado.pessoas.length} profissional(is) · Bruto: <strong>{dinheiro(resultado.totais.bruto!)}</strong> · INSS: <strong>{dinheiro(resultado.totais.inss!)}</strong> · IRRF: <strong>{dinheiro(resultado.totais.irrf!)}</strong> · Líquido: <strong>{dinheiro(resultado.totais.liquido!)}</strong></p>
+      {avisoInssAutonomos(resultado.pessoas)&&<div role="note" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm"><strong>Atenção — campos de INSS:</strong> {avisoInssAutonomos(resultado.pessoas)}</div>}
       {calculo.pendencias.length>0&&<div className="rounded-xl bg-destructive/10 p-4 text-sm text-destructive"><p className="font-semibold">Resolva as pendências antes de baixar:</p><ul className="list-disc pl-5">{calculo.pendencias.map((p,i)=><li key={i}>{p}</li>)}</ul></div>}
       <div role="note" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm"><strong>Confira antes de importar:</strong> verifique se algum lançamento é de pró-labore e ajuste os lançamentos necessários. Ao final da planilha, consulte as contas e os históricos sugeridos e apague as 5 linhas de aviso antes de importar.</div>
       <details><summary className="cursor-pointer font-medium">Ver lançamentos ({calculo.lancamentos.length})</summary><div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th>Histórico</th><th>Débito</th><th>Crédito</th><th>Valor</th></tr></thead><tbody>{calculo.lancamentos.map((l,i)=><tr key={i} className="border-t"><td className="py-2 pr-3">{l.historico}</td><td>{l.debito}</td><td>{l.credito}</td><td>{dinheiro(l.valor)}</td></tr>)}</tbody></table></div></details>
