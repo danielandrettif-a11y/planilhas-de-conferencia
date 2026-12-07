@@ -6,13 +6,14 @@ const botao="rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-
 export default function SimplificadorExtrato(){
  const [comp,setComp]=useState(""),[busca,setBusca]=useState(""),[registros,setRegistros]=useState<RegistroExtrato[]>([]),[erro,setErro]=useState(""),[status,setStatus]=useState(""),[ocupado,setOcupado]=useState(false);
  const [download,setDownload]=useState("");
+ const [avisoLeitura,setAvisoLeitura]=useState("");
  const [etapa,setEtapa]=useState("");
  const versao=useRef(0),campo=useRef<HTMLInputElement>(null),urls=useRef(new Set<string>());
  useEffect(()=>()=>{versao.current++;urls.current.forEach(u=>URL.revokeObjectURL(u));},[]);
  function limparDownload(){urls.current.forEach(u=>URL.revokeObjectURL(u));urls.current.clear();setDownload("");}
- function limpar(){versao.current++;limparDownload();setRegistros([]);setComp("");setBusca("");setErro("");setStatus("");setEtapa("");setOcupado(false);if(campo.current)campo.current.value="";}
+ function limpar(){versao.current++;limparDownload();setRegistros([]);setComp("");setBusca("");setErro("");setStatus("");setAvisoLeitura("");setEtapa("");setOcupado(false);if(campo.current)campo.current.value="";}
  async function ler(arquivo:File){
-  const v=++versao.current;limparDownload();setRegistros([]);setErro("");setStatus("");setOcupado(true);setEtapa("Abrindo o arquivo...");let bytes:Uint8Array|undefined;let convertido:Uint8Array|undefined;
+  const v=++versao.current;limparDownload();setRegistros([]);setErro("");setStatus("");setAvisoLeitura("");setOcupado(true);setEtapa("Abrindo o arquivo...");let bytes:Uint8Array|undefined;let convertido:Uint8Array|undefined;
   try{
    bytes=new Uint8Array(await arquivo.arrayBuffer());if(v!==versao.current)return;
    let semTexto:number[]=[];
@@ -21,7 +22,7 @@ export default function SimplificadorExtrato(){
    setEtapa("Identificando os lançamentos...");const XLSX=await import("xlsx");const livro=XLSX.read(convertido??bytes,{type:"array",cellDates:false,cellFormula:false,cellHTML:false});
    const abas=livro.SheetNames.map(nome=>({nome,linhas:XLSX.utils.sheet_to_json<LinhaExtrato>(livro.Sheets[nome],{header:1,raw:true,blankrows:true})}));
    const achados=lerExtrato(abas,!!livro.Workbook?.WBProps?.date1904);if(v!==versao.current)return;setRegistros(achados);
-   if(semTexto.length)setStatus("Atenção: não foi possível identificar texto nas páginas "+semTexto.join(", ")+". Confira o arquivo original.");
+   if(semTexto.length)setAvisoLeitura("Atenção: não foi possível identificar texto nas páginas "+semTexto.join(", ")+". Confira o arquivo original.");
   }catch(e){if(v===versao.current)setErro(e instanceof Error?e.message:"Não foi possível ler o extrato.");}
   finally{
    if(v===versao.current){setOcupado(false);setEtapa("");}
@@ -60,6 +61,7 @@ export default function SimplificadorExtrato(){
    <button type="button" className="text-sm underline" onClick={limpar}>Limpar / cancelar</button>
   </div>
   {ocupado&&<div className="space-y-2 rounded-2xl border bg-card p-5" aria-live="polite"><p className="text-sm font-medium">{etapa}</p><progress aria-label="Processamento em andamento" className="h-3 w-full accent-primary" /><p className="text-xs text-muted-foreground">Aguarde. O tempo depende do tamanho e do formato do arquivo.</p></div>}
+  {avisoLeitura&&<p role="note" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">{avisoLeitura}</p>}
   {!!registros.length&&<div className="space-y-4 rounded-2xl border bg-card p-5">
    <h2 className="text-lg font-semibold">Lançamentos identificados</h2>
    <p className="text-sm">{selecionados.length} lançamento(s) encontrado(s): {selecionados.filter(r=>r.valor<0).length} saída(s) e {selecionados.filter(r=>r.valor>0).length} entrada(s).</p>
