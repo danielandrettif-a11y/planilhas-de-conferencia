@@ -7,7 +7,7 @@ import Autonomo from "./Autonomo";
 const mocks = vi.hoisted(() => ({ folha: vi.fn(), calcular: vi.fn(), ferias: vi.fn(), autonomos: vi.fn(), lancar: vi.fn(), zip: vi.fn() }));
 vi.mock("@/lib/folha", () => ({ lerFolha: mocks.folha, calcularFolha: mocks.calcular, codigoEfetivoFolha: (e: {clc:string}) => e.clc }));
 vi.mock("@/lib/ferias", () => ({ lerFerias: mocks.ferias }));
-vi.mock("@/lib/autonomo", () => ({ lerAutonomos: mocks.autonomos, lancarAutonomos: mocks.lancar }));
+vi.mock("@/lib/autonomo", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/autonomo")>(),  lerAutonomos: mocks.autonomos, lancarAutonomos: mocks.lancar }));
 vi.mock("@/lib/arquivos", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/arquivos")>(), separarPdf: vi.fn().mockResolvedValue(new Uint8Array([37, 80, 68, 70])), baixarZip: mocks.zip }));
 
 const arquivo = new File(["relatório"], "relatorio.pdf");
@@ -45,7 +45,7 @@ describe("download conjunto",()=>{
     await conferirZip(["Ferias EMPRESA TESTE 09-2026.pdf","Conferencia EMPRESA TESTE 09-2026.xlsx","Importacao EMPRESA TESTE 09-2026.xlsx"]);
   });
   it("gera PDF e planilha em autônomo",async()=>{
-    mocks.autonomos.mockResolvedValue([{codigo:"0104",nome:"Empresa Teste",problemas:[],paginas:[1],totais:{bruto:10000,inss:0,irrf:0,liquido:10000},pessoas:[{codigo:"1",competencia:"2026-09"}]}]);
+    mocks.autonomos.mockResolvedValue([{codigo:"0104",nome:"Empresa Teste",problemas:[],paginas:[1],totais:{bruto:10000,inss:0,irrf:0,liquido:10000},pessoas:[{codigo:"1",competencia:"2026-09",inss:0,deducaoInss:0}]}]);
     mocks.lancar.mockReturnValue({pendencias:[],lancamentos:[]});
     render(<Autonomo/>); preencher("PDF de autônomos"); await screen.findByText(/1 profissional/);
     await conferirZip(["Autonomo EMPRESA TESTE 09-2026.pdf","Importacao EMPRESA TESTE 09-2026.xlsx"]);
