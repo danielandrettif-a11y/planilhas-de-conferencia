@@ -6,6 +6,18 @@ const cents=(s:string)=>Math.round(Number(s.replace(/\./g,"").replace(",","."))*
 const valor=(line:string,label:string) => {const m=line.match(new RegExp(`${label}:\\s*([\\d.]+,\\d{2})`,"i"));return m?cents(m[1]):undefined;};
 const cancel=(signal?:AbortSignal)=>{if(signal?.aborted)throw new DOMException("Leitura cancelada","AbortError");};
 
+/** A contribuição é o desconto efetivo; a dedução para IRRF pode ser diferente. */
+export function validarRegistroAutonomo(row:Autonomo):string[] {
+  const liquido=row.bruto+row.outrosProventos-row.inss-row.irrf-row.iss-row.pensao-row.outrosDescontos;
+  return liquido===row.liquido?[]:[`Os valores do registro ${row.codigo} não fecham com o líquido informado.`];
+}
+
+/** Aviso não impeditivo, exibido apenas após a validação dos registros e totais. */
+export function avisoInssAutonomos(pessoas:Autonomo[]):string {
+  const quantidade=pessoas.filter(p=>p.inss!==p.deducaoInss).length;
+  return quantidade?`${quantidade} registro(s) com Dedução INSS diferente de Contribuição INSS. Foi utilizada a Contribuição INSS nos lançamentos; os valores líquidos e totais do PDF foram conferidos.`:"";
+}
+
 /** Lê o relatório Senior Pagamento Pessoa Física. Valores sempre em centavos. */
 export async function lerAutonomos(file:File, signal?:AbortSignal):Promise<EmpresaAutonomo[]> {
   cancel(signal);
@@ -24,8 +36,7 @@ export async function lerAutonomos(file:File, signal?:AbortSignal):Promise<Empre
     const missing=required.filter(k=>a[k]===undefined || a[k]==="");
     if(missing.length){atualEmpresa.problemas.push(`Dados incompletos no registro da página ${a.pagina}: ${missing.join(", ")}.`);return;}
     const row=a as Autonomo;
-    if(row.inss!==row.deducaoInss) atualEmpresa.problemas.push(`Os dois valores de INSS divergem para o registro ${row.codigo}.`);
-    if(row.bruto+row.outrosProventos-row.inss-row.irrf-row.iss-row.pensao-row.outrosDescontos!==row.liquido) atualEmpresa.problemas.push(`Os valores do registro ${row.codigo} não fecham com o líquido informado.`);
+    atualEmpresa.problemas.push(...validarRegistroAutonomo(row));
     atualEmpresa.pessoas.push(row);
   };
   try {
