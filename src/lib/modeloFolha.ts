@@ -25,6 +25,7 @@ export const modeloFolha: LinhaModeloFolha[] = [
   {descricao:"INSS/EMPRESA",debito:"2086",credito:"1274",coluna:"P",valorExterno:true,historico:m=>`VR. INSS/EMPRESA REF. MÊS ${m} CONF. GUIA`},
   {descricao:"FGTS",debito:"2093",credito:"1281",coluna:"Q",valorExterno:true,historico:m=>`VR. F.G.T.S. REF. MÊS ${m} CONF. GUIA`},
   {descricao:"DEVOLUÇÃO INSS",debito:"1274",credito:"1239",coluna:"R",historico:m=>`VR. BRUTO ORDENADO REF. DEVOLUÇÃO DE INSS MÊS ${m} CONF. FOLHA DE PAGAMENTO`},
+  {descricao:"ADIANTAMENTO SALARIAL",debito:"1239",credito:"321",coluna:"U",historico:m=>`VALOR REF. ADIANTAMENTO MÊS ${m} CONF. FOLHA DE PAGAMENTO.`},
   {descricao:"EMPRÉSTIMO CONSIGNADO SANTANDER",debito:"1239",credito:"1856",coluna:"T",historico:m=>`VALOR DESCONTADO DE EMPRESTIMO CONSIGNADO SANTANDER S/ FOLHA DE PAGTO DO MÊS ${m}`},
   {descricao:"EMPRÉSTIMO CONSIGNADO GOV",debito:"1239",credito:"83620",coluna:"S",historico:m=>`VALOR DESCONTADO DE EMPRESTIMO E-GOV S/ FOLHA DE PAGTO DO MÊS ${m}`},
 ];
