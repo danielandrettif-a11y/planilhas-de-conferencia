@@ -3,7 +3,7 @@ import {afterEach,describe,expect,it,vi} from "vitest";
 import { PDFDocument } from "pdf-lib";
 import Autonomo from "./Autonomo";
 const mocks=vi.hoisted(()=>({ler:vi.fn(),lancar:vi.fn()}));
-vi.mock("@/lib/autonomo",()=>({lerAutonomos:mocks.ler,lancarAutonomos:mocks.lancar}));
+vi.mock("@/lib/autonomo", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/autonomo")>(), lerAutonomos:mocks.ler,lancarAutonomos:mocks.lancar}));
 describe("tela de autônomos",()=>{
  afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
  it("solicita empresa e competência e cancela ao limpar",async()=>{
@@ -17,7 +17,7 @@ describe("tela de autônomos",()=>{
   await waitFor(()=>expect(screen.getByLabelText("Empresa (nome ou código)")).toHaveValue(""));expect(screen.queryByRole("alert")).not.toBeInTheDocument();
  });
  it("gera a planilha do modelo e limpa a tela após baixar também o PDF",async()=>{
-  mocks.ler.mockResolvedValue([{codigo:"0113",nome:"Empresa Exemplo",problemas:[],paginas:[1],totais:{bruto:194341,inss:21377,irrf:0,liquido:172964},pessoas:[{codigo:"1",competencia:"2026-09",irrf:0}]}]);
+  mocks.ler.mockResolvedValue([{codigo:"0113",nome:"Empresa Exemplo",problemas:[],paginas:[1],totais:{bruto:194341,inss:21377,irrf:0,liquido:172964},pessoas:[{codigo:"1",competencia:"2026-09",irrf:0,inss:21377,deducaoInss:0}]}]);
   mocks.lancar.mockReturnValue({pendencias:[],lancamentos:[{valor:194341,debito:"2083",credito:"2082",historico:"BRUTO EXEMPLO"},{valor:21377,debito:"2082",credito:"1274",historico:"INSS EXEMPLO"}]});
   const createUrl=vi.fn().mockReturnValue("blob:teste");vi.stubGlobal("URL",Object.assign(URL,{createObjectURL:createUrl,revokeObjectURL:vi.fn()}));vi.spyOn(HTMLAnchorElement.prototype,"click").mockImplementation(()=>{});
   const pdf=await PDFDocument.create();
@@ -25,6 +25,8 @@ describe("tela de autônomos",()=>{
   const arquivo=new File([new Uint8Array(await pdf.save())],"autonomo.pdf");
   render(<Autonomo/>);fireEvent.change(screen.getByLabelText("Empresa (nome ou código)"),{target:{value:"0113"}});fireEvent.change(screen.getByLabelText("Competência"),{target:{value:"092026"}});fireEvent.change(screen.getByLabelText("PDF de autônomos"),{target:{files:[arquivo]}});
   expect(await screen.findByText(/verifique se algum lançamento é de pró-labore/i)).toBeInTheDocument();
+  expect(screen.getByText(/1 registro\(s\) com Dedução INSS diferente/)).toBeInTheDocument();
+  expect(screen.getByRole("button",{name:"Baixar planilha de importação"})).toBeEnabled();
   fireEvent.click(await screen.findByRole("button",{name:"Baixar planilha de importação"}));await waitFor(()=>expect(createUrl).toHaveBeenCalled());
   const ExcelJS=(await import("exceljs")).default;const wb=new ExcelJS.Workbook();await wb.xlsx.load(await (createUrl.mock.calls[0][0] as Blob).arrayBuffer());const sh=wb.getWorksheet("Planilha1")!;
   expect(sh.getRow(1).values).toEqual([, "DATA","VALOR","DEBITO","CREDITO","Doc","HISTORICO"]);
