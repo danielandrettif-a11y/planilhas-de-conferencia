@@ -84,13 +84,13 @@ export default function FolhaPagamento() {
     } else {
       const sh=wb.addWorksheet("FOLHA");
       const details=wb.addWorksheet("planilha folha");
-      const headers=["VR. BRUTO - CLC 1000","SALÁRIO MATERNIDADE - CLC 1004","SALÁRIO FAMÍLIA - CLC 1002","PLANO DE SAÚDE - CLC 1006","FALTAS - CLC 1007","INSS FUNCIONÁRIO - CLC 1008","ASSOCIADOS - CLC 1009","CONTRIBUIÇÃO SINDICAL","PENSÃO - CLC 1011","SEGURO DE VIDA - CLC 1012","RECEBIDOS - CLC 1015","VALE-TRANSPORTE - CLC 1013","MEDICAMENTOS","ALIMENTAÇÃO - CLC 1016","IRRF - CLC 1017","INSS/EMPRESA","FGTS","DEVOLUÇÃO INSS","EMPRÉSTIMO GOV","EMPRÉSTIMO SANTANDER"];
+      const headers=["VR. BRUTO - CLC 1000","SALÁRIO MATERNIDADE - CLC 1004","SALÁRIO FAMÍLIA - CLC 1002","PLANO DE SAÚDE - CLC 1006","FALTAS - CLC 1007","INSS FUNCIONÁRIO - CLC 1008","ASSOCIADOS - CLC 1009","CONTRIBUIÇÃO SINDICAL","PENSÃO - CLC 1011","SEGURO DE VIDA - CLC 1012","RECEBIDOS - CLC 1015","VALE-TRANSPORTE - CLC 1013","MEDICAMENTOS","ALIMENTAÇÃO - CLC 1016","IRRF - CLC 1017","INSS/EMPRESA","FGTS","DEVOLUÇÃO INSS","EMPRÉSTIMO GOV","EMPRÉSTIMO SANTANDER","ADIANTAMENTO SALARIAL - CLC 1023"];
       details.addRow(headers);
-      const colByCode:Record<string,number>={"1000":1,"1004":2,"1002":3,"1006":4,"1007":5,"1008":6,"1009":7,"1011":9,"1012":10,"1015":11,"1013":12,"1016":14,"1017":15};
-      const values:number[][]=headers.map(()=>[]); const excluded=new Set(calculo.ignorados);
+      const colByCode:Record<string,number>={"1000":1,"1004":2,"1002":3,"1006":4,"1007":5,"1008":6,"1009":7,"1011":9,"1012":10,"1015":11,"1013":12,"1016":14,"1017":15,"devolucao-inss":18,"1023":21};
+      const values:number[][]=headers.map(()=>[]); const excluded=new Set([...calculo.ignorados,...calculo.pendentes]);
       for(const e of company.eventos) {
         if(excluded.has(e)) continue;
-        const col=e.clc==="1036" ? (/gov/i.test(e.descricao)?19:20) : colByCode[codigoEfetivoFolha(e)];
+        const col=e.clc==="1036" ? (/gov/i.test(e.descricao)?19:20) : colByCode[codigoEfetivoFolha(e, company.codigo)];
         if(col) values[col-1].push(e.valor/100);
       }
       // Mantém o espaço de 17 linhas do modelo, expandindo se houver mais eventos.

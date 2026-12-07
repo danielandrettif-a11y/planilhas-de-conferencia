@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import FolhaPagamento from "./FolhaPagamento";
 
 const mocks = vi.hoisted(() => ({ lerFolha: vi.fn(), calcularFolha: vi.fn() }));
-vi.mock("@/lib/folha", () => ({ lerFolha: mocks.lerFolha, calcularFolha: mocks.calcularFolha, codigoEfetivoFolha: (e:{clc:string}) => e.clc }));
+vi.mock("@/lib/folha", async importOriginal => {
+  const original = await importOriginal<typeof import("@/lib/folha")>();
+  return { ...original, lerFolha: mocks.lerFolha, calcularFolha: mocks.calcularFolha };
+});
 
 describe("limpeza de dados da folha", () => {
   afterEach(() => { vi.restoreAllMocks(); });
@@ -93,8 +96,8 @@ describe("limpeza de dados da folha", () => {
     expect(await zip.file("xl/workbook.xml")!.async("string")).toContain('fullCalcOnLoad="1"');
     expect(sheet.getCell("D22").value).toBeNull();
     expect(sheet.getCell("D23").value).toBeNull();
-    expect(sheet.getCell("B27").value).toBe("Total");
-    expect(sheet.getCell("D27").value).toMatchObject({result:100});
+    expect(sheet.getCell("B28").value).toBe("Total");
+    expect(sheet.getCell("D28").value).toMatchObject({result:100});
     const detalhes=workbook.getWorksheet("planilha folha")!;
     expect(detalhes.getRow(1).height).toBe(90);
     expect(detalhes.getCell("A1").alignment?.wrapText).toBe(true);
@@ -123,6 +126,39 @@ describe("limpeza de dados da folha", () => {
     const sheet=workbook.getWorksheet("Planilha1")!;
     expect(sheet.getCell("E1").value).toBe("Doc");
     expect(sheet.getCell("E2").value).toBe("");
+    vi.unstubAllGlobals();
+  });
+  it("vincula devolução de INSS e adiantamento às colunas corretas na conferência", async () => {
+    const eventos=[
+      {codigo:"1",clc:"1000",descricao:"Salário",grupo:"provento",valor:100000,pagina:1},
+      {codigo:"429",clc:"1000",descricao:"Devolução de INSS",grupo:"provento",valor:1000,pagina:1},
+      {codigo:"250",clc:"1023",descricao:"Desc.Adto Salarial",grupo:"desconto",valor:20000,pagina:1},
+    ];
+    const company={codigo:"0101",nome:"Empresa Exemplo",competencia:"2026-10",liquido:81000,eventos,errosLeitura:[]};
+    const original=await vi.importActual<typeof import("@/lib/folha")>("@/lib/folha");
+    mocks.lerFolha.mockResolvedValue([company]);
+    mocks.calcularFolha.mockReturnValue(original.calcularFolha(company as Parameters<typeof original.calcularFolha>[0]));
+    const createUrl=vi.fn().mockReturnValue("blob:teste");
+    vi.stubGlobal("URL", Object.assign(URL, {createObjectURL:createUrl,revokeObjectURL:vi.fn()}));
+    vi.spyOn(HTMLAnchorElement.prototype,"click").mockImplementation(()=>{});
+    render(<FolhaPagamento />);
+    fireEvent.change(screen.getByLabelText("Empresa (nome ou código)"), {target:{value:"0101"}});
+    fireEvent.change(screen.getByLabelText("Competência"), {target:{value:"102026"}});
+    fireEvent.change(screen.getByLabelText("PDF da folha"), {target:{files:[new File(["teste"],"folha.pdf")]}});
+    await screen.findByText("Valores conferem.");
+    fireEvent.click(screen.getByRole("button",{name:"Baixar conferência"}));
+    await waitFor(()=>expect(createUrl).toHaveBeenCalled());
+    const ExcelJS=(await import("exceljs")).default;
+    const workbook=new ExcelJS.Workbook();
+    await workbook.xlsx.load(await (createUrl.mock.calls[0][0] as Blob).arrayBuffer());
+    const detalhes=workbook.getWorksheet("planilha folha")!;
+    expect(detalhes.getCell("A19").value).toMatchObject({result:1000});
+    expect(detalhes.getCell("R19").value).toMatchObject({result:10});
+    expect(detalhes.getCell("U19").value).toMatchObject({result:200});
+    const sheet=workbook.getWorksheet("FOLHA")!;
+    expect(sheet.getCell("D24").value).toMatchObject({formula:"'planilha folha'!R19",result:10});
+    expect(sheet.getCell("D25").value).toMatchObject({formula:"'planilha folha'!U19",result:200});
+    expect(sheet.getCell("D28").value).toMatchObject({result:810});
     vi.unstubAllGlobals();
   });
 });

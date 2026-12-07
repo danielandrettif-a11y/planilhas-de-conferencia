@@ -55,7 +55,24 @@ describe("folha de pagamento",()=>{
     expect(r.lancamentos.map(l=>l.descricao)).toEqual(["ORDENADOS","SALÁRIO-MATERNIDADE","TRANSFERÊNCIA SALÁRIO-MATERNIDADE","SALÁRIO-FAMÍLIA","TRANSFERÊNCIA SALÁRIO-FAMÍLIA","INSS DOS FUNCIONÁRIOS"]);
     expect(r.lancamentos[0].historico).toBe("VR. BRUTO ORDENADO REF. MÊS 09 CONF. FOLHA DE PAGAMENTO");
     expect(r.diferenca).toBe(0);
-    expect(modeloFolha).toHaveLength(22);
+    expect(modeloFolha).toHaveLength(23);
     expect(modeloFolha.filter(l=>l.valorExterno).map(l=>l.descricao)).toEqual(["INSS/EMPRESA","FGTS"]);
+  });
+  it("lança adiantamento e devolução de INSS separadamente e inclui diferença de abono",()=>{
+    const eventos: EmpresaFolha["eventos"]=[
+      {codigo:"1",descricao:"Salários",clc:"1000",grupo:"provento",valor:100000,pagina:1},
+      {codigo:"162",descricao:"Diferença de Abono",clc:"1000",grupo:"provento",valor:5000,pagina:1},
+      {codigo:"429",descricao:"Devolução de INSS",clc:"1000",grupo:"provento",valor:1000,pagina:1},
+      {codigo:"250",descricao:"Desc.Adto Salarial",clc:"1023",grupo:"desconto",valor:20000,pagina:1},
+      {codigo:"290",descricao:"Vale Transporte",clc:"1013",grupo:"desconto",valor:3000,pagina:1},
+    ];
+    const r=calcularFolha({...company,codigo:"0101",liquido:83000,eventos});
+    expect(r.pendentes).toHaveLength(0);
+    expect(r.diferenca).toBe(0);
+    expect(r.lancamentos.find(l=>l.descricao==="ORDENADOS")?.valor).toBe(105000);
+    expect(r.lancamentos.find(l=>l.descricao==="DEVOLUÇÃO INSS")).toMatchObject({debito:"1274",credito:"1239",valor:1000});
+    expect(r.lancamentos.find(l=>l.descricao==="ADIANTAMENTO SALARIAL")).toMatchObject({debito:"1239",credito:"321",valor:20000});
+    expect(r.lancamentos.find(l=>l.descricao==="VALE-TRANSPORTE")?.credito).toBe("2037");
+    expect(calcularFolha({...company,codigo:"0102",eventos}).pendentes.some(e=>e.clc==="1023")).toBe(true);
   });
 });
