@@ -50,11 +50,11 @@ it("recebe PDF e informa quando páginas não puderam ser lidas",async()=>{
  try{
   render(<SimplificadorExtrato/>);
   const f=new NodeFile(["pdf-ficticio"],"extrato.pdf");
-  fireEvent.change(screen.getByLabelText(/extrato bancário em pdf ou excel/i),{target:{files:[f]}});
   fireEvent.change(screen.getByLabelText(/palavras ou expressões/i),{target:{value:"pIx"}});
+  fireEvent.change(screen.getByLabelText(/extrato bancário em pdf ou excel/i),{target:{files:[f]}});
   expect(await screen.findByText(/1 lançamento\(s\) encontrado/)).toBeInTheDocument();
 
-  expect(screen.getByRole("status")).toHaveTextContent("páginas 2");
+  expect(screen.getByRole("note")).toHaveTextContent("páginas 2");
   expect(pdfMock.convert).toHaveBeenCalled();
  }finally{cleanup();}
 });
