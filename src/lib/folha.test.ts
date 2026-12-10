@@ -75,4 +75,39 @@ describe("folha de pagamento",()=>{
     expect(r.lancamentos.find(l=>l.descricao==="VALE-TRANSPORTE")?.credito).toBe("2037");
     expect(calcularFolha({...company,codigo:"0102",eventos}).pendentes.some(e=>e.clc==="1023")).toBe(true);
   });
+  it("gera folha e férias juntas e mantém o ajuste de férias reconciliado",()=>{
+    const eventos: EmpresaFolha["eventos"]=[
+      {codigo:"1",descricao:"Salários",clc:"1000",grupo:"provento",valor:100000,pagina:1},
+      {codigo:"136",descricao:"Média Variáveis Férias",clc:"1000",grupo:"provento",valor:3423,pagina:1},
+      {codigo:"154",descricao:"Insalubridade Abono Pec.",clc:"1000",grupo:"provento",valor:122116,pagina:1},
+      {codigo:"158",descricao:"Adic.Noturno Abono Pec.",clc:"1000",grupo:"provento",valor:41838,pagina:1},
+      {codigo:"12",descricao:"Férias",clc:"1018",grupo:"provento",valor:25241802,pagina:1},
+      {codigo:"301",descricao:"INSS Férias",clc:"1019",grupo:"desconto",valor:2181774,pagina:1},
+      {codigo:"308",descricao:"IRRF Férias",clc:"1020",grupo:"desconto",valor:617092,pagina:1},
+      {codigo:"277",descricao:"Pensão Férias",clc:"1021",grupo:"desconto",valor:2855,pagina:1},
+      {codigo:"281",descricao:"Adiantamento Férias",clc:"1034",grupo:"desconto",valor:22607458,pagina:1},
+    ];
+    const empresa={...company,codigo:"0101",liquido:100000,eventos};
+    const padrao=calcularFolha(empresa);
+    expect(padrao.lancamentosFerias).toBeUndefined();
+    const resultado=calcularFolha(empresa,true);
+    expect(resultado.pendentes).toEqual([]);
+    expect(resultado.diferenca).toBe(0);
+    expect(resultado.lancamentos.find(l=>l.descricao==="ORDENADOS")?.valor).toBe(267377);
+    expect(resultado.lancamentos.find(l=>l.descricao==="AJUSTE DE FÉRIAS")).toMatchObject({valor:167377,debito:"1239",credito:"1246"});
+    expect(resultado.lancamentosFerias).toHaveLength(5);
+    expect(resultado.lancamentosFerias?.find(l=>l.descricao==="ADIANTAMENTO DE FÉRIAS")).toMatchObject({valor:22607458,debito:"1246",credito:"321"});
+    const invalida=calcularFolha({...empresa,eventos:eventos.filter(e=>e.clc!=="1034")},true);
+    expect(invalida.pendentes.some(e=>e.codigo==="AJUSTE")).toBe(true);
+    const semClc: EmpresaFolha["eventos"]=[
+      {codigo:"1",descricao:"Salários",clc:"1000",grupo:"provento",valor:100000,pagina:1},
+      {codigo:"152",descricao:"Média V.Variáv.Abono Pec.",clc:"",grupo:"provento",valor:12358,pagina:1},
+      {codigo:"12",descricao:"Férias",clc:"1018",grupo:"provento",valor:10000,pagina:1},
+      {codigo:"281",descricao:"Adiantamento Férias",clc:"1034",grupo:"desconto",valor:22358,pagina:1},
+    ];
+    const resultadoSemClc=calcularFolha({...empresa,eventos:semClc},true);
+    expect(resultadoSemClc.pendentes).toEqual([]);
+    expect(resultadoSemClc.diferenca).toBe(0);
+    expect(resultadoSemClc.ajusteFerias).toBe(12358);
+  });
 });
