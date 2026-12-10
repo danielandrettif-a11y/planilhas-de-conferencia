@@ -20,6 +20,7 @@ export default function FolhaPagamento() {
   const selecao = useSelecaoEmpresas();
   const [lote, setLote] = useState<ItemLote<{empresa:EmpresaFolha; calculo:ResultadoFolha}>[]>([]);
   const [empresa, setEmpresa] = useState("");
+  const [incluirFerias, setIncluirFerias] = useState(false);
   const [competencia, setCompetencia] = useState("");
   const [competenciaDigitada, setCompetenciaDigitada] = useState("");
   const [data, setData] = useState("");
@@ -34,7 +35,7 @@ export default function FolhaPagamento() {
   useEffect(() => () => { controller.current?.abort(); generation.current++; }, []);
   const invalidate = () => {setLote([]);controller.current?.abort();controller.current=null;generation.current++;pdfOriginal.current=null;setLoading(false);setResultado(null);setErro("");setBaixados([]);};
   const reset = () => {setLote([]);selecao.limparSelecao();controller.current?.abort();controller.current=null;generation.current++;pdfOriginal.current=null;setLoading(false);setEmpresa("");setCompetencia("");setCompetenciaDigitada("");setData("");setResultado(null);setErro("");setBaixados([]);};
-  const processar = async (file:File) => {
+  const processar = async (file:File, modoFerias = incluirFerias) => {
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
@@ -51,7 +52,7 @@ export default function FolhaPagamento() {
           if (company.competencia !== competencia) throw new Error("Competência incompatível com o PDF.");
           if (company.errosLeitura.length) throw new Error(company.errosLeitura.join(" "));
           if (company.liquido === null || !company.eventos.length) throw new Error("Relatório sem líquido ou eventos identificáveis.");
-          const calculo = calcularFolha(company);
+          const calculo = calcularFolha(company, modoFerias);
           if (calculo.diferenca !== 0 || calculo.pendentes.length) throw new Error(`Diferença: ${money(calculo.diferenca ?? 0)}; ${calculo.pendentes.length} evento(s) pendente(s). Revise individualmente.`);
           return {empresa:company,calculo};
         });
@@ -64,7 +65,7 @@ export default function FolhaPagamento() {
       if(company.errosLeitura.length) throw new Error(company.errosLeitura.join(" "));
       if(company.liquido===null || !company.eventos.length) throw new Error("O relatório não possui líquido ou eventos identificáveis para esta empresa.");
       pdfOriginal.current=file;
-      setResultado({empresa:company,calculo:calcularFolha(company)});
+      setResultado({empresa:company,calculo:calcularFolha(company, modoFerias)});
     } catch(e) {if (!current.signal.aborted) setErro(e instanceof Error?e.message:"Não foi possível ler o PDF.");} finally {if (controller.current === current) {controller.current=null;setLoading(false);}}
   };
   const download = async (tipo:"importacao"|"conferencia", coletar = false, resultadoSelecionado = resultado): Promise<Uint8Array | undefined> => {
@@ -79,6 +80,7 @@ export default function FolhaPagamento() {
       const sh=wb.addWorksheet("Planilha1");
       sh.addRow(["DATA","VALOR","DEBITO","CREDITO","Doc","HISTORICO"]);
       for(const l of calculo.lancamentos) sh.addRow([date,l.valor/100,Number(l.debito),Number(l.credito),"",l.historico]);
+      for(const l of calculo.lancamentosFerias ?? []) sh.addRow([date,l.valor/100,Number(l.debito),Number(l.credito),"",l.historico]);
       sh.getColumn(1).numFmt="dd/mm/yyyy";sh.getColumn(2).numFmt="#,##0.00";
       [15,18,15,15,16,65].forEach((n,i)=>{sh.getColumn(i+1).width=n;});
     } else {
@@ -90,7 +92,7 @@ export default function FolhaPagamento() {
       const values:number[][]=headers.map(()=>[]); const excluded=new Set([...calculo.ignorados,...calculo.pendentes]);
       for(const e of company.eventos) {
         if(excluded.has(e)) continue;
-        const col=e.clc==="1036" ? (/gov/i.test(e.descricao)?19:20) : colByCode[codigoEfetivoFolha(e, company.codigo)];
+        const col=e.clc==="1036" ? (/gov/i.test(e.descricao)?19:20) : colByCode[codigoEfetivoFolha(e, company.codigo, !!calculo.lancamentosFerias)];
         if(col) values[col-1].push(e.valor/100);
       }
       // Mantém o espaço de 17 linhas do modelo, expandindo se houver mais eventos.
@@ -123,8 +125,19 @@ export default function FolhaPagamento() {
         const celulaValor = item.valorExterno ? null : {formula:`'planilha folha'!${item.coluna}${totalRow}`,result:valor/100};
         sh.addRow(["",Number(item.debito),Number(item.credito),celulaValor,date,item.historico(mes)]);
       }
+      let linhaAjuste: number | undefined;
+      if (calculo.lancamentosFerias) {
+        const ferias=wb.addWorksheet("FÉRIAS");
+        ferias.addRow(["DÉBITO","CRÉDITO","VALOR","HISTÓRICO"]);
+        for (const l of calculo.lancamentosFerias) ferias.addRow([Number(l.debito),Number(l.credito),l.valor/100,l.historico]);
+        ferias.getColumn(3).numFmt="#,##0.00";
+        [15,15,18,75].forEach((width,i)=>{ferias.getColumn(i+1).width=width;});
+        const ajuste=calculo.lancamentos.find(l=>l.descricao==="AJUSTE DE FÉRIAS");
+        const row=sh.addRow(["",1239,1246,ajuste ? ajuste.valor/100 : null,date,"VALOR QUE SE TRANSFERE REF. AJUSTE DE FÉRIAS."]);
+        linhaAjuste=row.number;
+      }
       const line=sh.lastRow!.number+1;
-      const terms=modeloFolha.map((l,i)=>`${l.credito==="1239"?"+":l.debito==="1239"?"-":"+0*"}D${i+5}`).join("");
+      const terms=modeloFolha.map((l,i)=>`${l.credito==="1239"?"+":l.debito==="1239"?"-":"+0*"}D${i+5}`).join("")+(linhaAjuste?`-D${linhaAjuste}`:"");
       sh.addRow(["","Total", "",{formula:terms.replace(/^\+/,""),result:calculo.liquidoCalculado/100}]);
       if (calculo.pendentes.length) {
         sh.addRow([]);
@@ -219,6 +232,13 @@ export default function FolhaPagamento() {
   return <section className="mx-auto max-w-4xl space-y-6">
     <div><p className="text-xs font-semibold uppercase tracking-widest text-primary">Lançamento</p><h1 className="mt-3 text-3xl font-semibold">Folha de pagamento</h1><p className="mt-2 text-muted-foreground">Informe os dados, depois selecione o PDF da folha.</p></div>
     <div className="grid gap-4 rounded-2xl border bg-card p-6 sm:grid-cols-2">
+      <div className="sm:col-span-2 rounded-xl border bg-muted/30 p-4">
+        <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold">
+          <input type="checkbox" role="switch" checked={incluirFerias} disabled={loading||gerandoZip} onChange={e=>{const modo=e.target.checked;setIncluirFerias(modo);const arquivo=pdfOriginal.current;if(arquivo)void processar(arquivo,modo);}} />
+          Incluir férias na folha
+        </label>
+        <p className="mt-2 text-sm text-muted-foreground">{incluirFerias ? "Modelo com folha e férias no mesmo arquivo. Confira as contas de férias conforme a empresa; o modelo usa as contas do IMNE." : "Modelo padrão: férias são lançadas separadamente."}</p>
+      </div>
       <SeletorEmpresas empresa={empresa} setEmpresa={setEmpresa} selecao={selecao} invalidar={invalidate} inputClass={input} disabled={loading || gerandoZip} />
       <div><label className="text-sm font-medium">Competência<input className={input} type="text" inputMode="numeric" placeholder="MM/AAAA" maxLength={7} value={competenciaDigitada} aria-describedby="competencia-ajuda" aria-invalid={competenciaDigitada.length===7 && !competencia} onChange={e=>{const numeros=e.target.value.replace(/\D/g,"").slice(0,6);const exibicao=numeros.length>2?`${numeros.slice(0,2)}/${numeros.slice(2)}`:numeros;const mes=numeros.slice(0,2),ano=numeros.slice(2);const valido=numeros.length===6 && Number(mes)>=1 && Number(mes)<=12 && Number(ano)>0;const iso=valido?`${ano}-${mes}`:"";invalidate();setCompetenciaDigitada(exibicao);setCompetencia(iso);setData(ultimoDiaDoMes(iso));}} /></label><p id="competencia-ajuda" className={`mt-1 text-xs ${competenciaDigitada.length===7 && !competencia ? "text-destructive" : "text-muted-foreground"}`}>{competenciaDigitada.length===7 && !competencia ? "Informe um mês entre 01 e 12 e um ano válido." : "Digite o mês e o ano, por exemplo: 092026."}</p></div>
       <div><label className="text-sm font-medium">Data dos lançamentos<input className={input} type="date" value={data} onChange={e=>{invalidate();setData(e.target.value);}} /></label><span className="mt-1 block text-xs font-normal text-muted-foreground">Sugerimos o último dia da competência; você pode alterar.</span></div>

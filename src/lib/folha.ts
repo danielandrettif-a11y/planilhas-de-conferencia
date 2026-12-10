@@ -4,7 +4,7 @@ export type FolhaGrupo = "provento" | "vantagem" | "desconto" | "outros";
 export interface EventoFolha { codigo: string; descricao: string; clc: string; grupo: FolhaGrupo; valor: number; pagina: number }
 export interface EmpresaFolha { codigo: string; nome: string; competencia: string; liquido: number | null; eventos: EventoFolha[]; errosLeitura: string[]; paginas?: number[] }
 export interface LancamentoFolha { descricao: string; valor: number; debito: string; credito: string; historico: string }
-export interface ResultadoFolha { lancamentos: LancamentoFolha[]; ignorados: EventoFolha[]; pendentes: EventoFolha[]; liquidoCalculado: number; diferenca: number | null }
+export interface ResultadoFolha { lancamentos: LancamentoFolha[]; ignorados: EventoFolha[]; pendentes: EventoFolha[]; liquidoCalculado: number; diferenca: number | null; lancamentosFerias?: LancamentoFolha[]; ajusteFerias?: number }
 interface Item { str: string; x: number; y: number }
 const numberBR = (s: string) => Math.round(Number(s.replace(/\./g, "").replace(",", ".")) * 100);
 const normalize = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
@@ -105,27 +105,60 @@ const mapping: Record<string, [string,string,string]> = {
   "1023":["1239","321","ADIANTAMENTO SALARIAL"],
   "devolucao-inss":["1274","1239","DEVOLUÇÃO INSS"],
 };
-export function codigoEfetivoFolha(e: EventoFolha, codigoEmpresa?: string): string {
+export function codigoEfetivoFolha(e: EventoFolha, codigoEmpresa?: string, incluirFerias = false): string {
   const desc=normalize(e.descricao);
+  if (incluirFerias && !e.clc && /^MEDIA\s+V\.?\s*VARIAV\.?\s*ABONO\s+PEC\.?/.test(desc)) return "1000";
   if (/^0*101$/.test(codigoEmpresa ?? "") && /^DEVOLUCAO\s+(?:DE\s+)?INSS\b/.test(desc)) return "devolucao-inss";
   if (!e.clc && /^MEDIA (?:H\.\s*EXTRA|VARIAV\.)\s*MATERNIDADE\b/.test(desc)) return "1004";
   if (!e.clc && /^AJUDA DE CUSTO\b/.test(desc)) return "1000";
   return e.clc;
 }
-export function calcularFolha(empresa: EmpresaFolha): ResultadoFolha {
+export function calcularFolha(empresa: EmpresaFolha, incluirFerias = false): ResultadoFolha {
   const groups = new Map<string,{valor:number; item:[string,string,string]}>(), ignorados:EventoFolha[]=[],pendentes:EventoFolha[]=[];
+  const ferias = new Map<string, number>();
+  let complementoFerias = 0;
   for (const e of empresa.eventos) {
     const desc=normalize(e.descricao);
+    const codigo = codigoEfetivoFolha(e, empresa.codigo, incluirFerias);
     const diferencaFerias = e.clc === "1000" && /^DIFERENCA DE FERIAS\b/.test(desc);
     const abonoExcluido = /\b(?:PEC\.?|PECUNIARI[OA])\b/.test(desc);
-    if(e.grupo==="outros" || abonoExcluido || (!diferencaFerias && /FERIAS/.test(desc)) || ["1018","1019","1020","1021","1034"].includes(e.clc)) { ignorados.push(e); continue; }
-    let rule=e.clc==="1023" && !/^0*101$/.test(empresa.codigo) ? undefined : mapping[codigoEfetivoFolha(e, empresa.codigo)];
+    if (incluirFerias && e.grupo !== "outros") {
+      if (["1018","1019","1020","1021","1034"].includes(e.clc)) {
+        const esperado = e.clc === "1018" ? ["provento","vantagem"] : ["desconto"];
+        if (!esperado.includes(e.grupo)) { pendentes.push(e); continue; }
+        ferias.set(e.clc,(ferias.get(e.clc) ?? 0)+e.valor);
+        continue;
+      }
+      if (codigo === "1000" && e.grupo !== "desconto" && !diferencaFerias && (abonoExcluido || /FERIAS/.test(desc))) complementoFerias += e.valor;
+      else if (!diferencaFerias && (abonoExcluido || /FERIAS/.test(desc))) { pendentes.push(e); continue; }
+    }
+    if(e.grupo==="outros" || (!incluirFerias && (abonoExcluido || (!diferencaFerias && /FERIAS/.test(desc)))) || ["1018","1019","1020","1021","1034"].includes(e.clc)) { ignorados.push(e); continue; }
+    let rule=e.clc==="1023" && !/^0*101$/.test(empresa.codigo) ? undefined : mapping[codigo];
     if(e.clc==="1036") rule=/GOV/.test(desc)?["1239","83620","EMPRÉSTIMO CONSIGNADO GOV"]:/SANTANDER/.test(desc)?["1239","1856","EMPRÉSTIMO CONSIGNADO SANTANDER"]:undefined;
     if(!rule || (e.grupo==="desconto") !== (rule[0]==="1239")) { pendentes.push(e); continue; }
     const id=rule.join("|"); const current=groups.get(id); groups.set(id,{valor:(current?.valor||0)+e.valor,item:rule});
   }
   const mes=empresa.competencia.slice(5);
   const lancamentos=[...groups.values()].map(({valor,item:[debito,credito,descricao]})=>({valor,debito,credito,descricao,historico:`VR. REF. ${descricao} MÊS ${mes}, CONF. FOLHA DE PAGAMENTO.`}));
+  const lancamentosFerias: LancamentoFolha[] = [];
+  let ajusteFerias = 0;
+  if (incluirFerias) {
+    const regras: [string,string,string,string][] = [
+      ["1018","2016","1246","FÉRIAS"], ["1019","1246","1274","INSS SOBRE FÉRIAS"],
+      ["1020","1246","1162","IRRF SOBRE FÉRIAS"], ["1021","1246","1307","PENSÃO SOBRE FÉRIAS"],
+      ["1034","1246","321","ADIANTAMENTO DE FÉRIAS"],
+    ];
+    for (const [codigo,debito,credito,descricao] of regras) {
+      const valor=ferias.get(codigo) ?? 0;
+      if (valor) lancamentosFerias.push({descricao,valor,debito,credito,historico:`VR. REF. ${descricao} MÊS ${mes}/${empresa.competencia.slice(0,4)}, CONF. FOLHA DE PAGAMENTO.`});
+    }
+    ajusteFerias = (ferias.get("1019") ?? 0)+(ferias.get("1020") ?? 0)+(ferias.get("1021") ?? 0)+(ferias.get("1034") ?? 0)-(ferias.get("1018") ?? 0);
+    if (ajusteFerias !== complementoFerias || ajusteFerias < 0) {
+      pendentes.push({codigo:"AJUSTE",descricao:"Ajuste de férias não conferiu com os eventos de folha. Confira os valores de férias e adiantamento.",clc:"",grupo:"outros",valor:Math.abs(ajusteFerias-complementoFerias),pagina:0});
+    } else if (ajusteFerias) {
+      lancamentos.push({descricao:"AJUSTE DE FÉRIAS",valor:ajusteFerias,debito:"1239",credito:"1246",historico:"VALOR QUE SE TRANSFERE REF. AJUSTE DE FÉRIAS."});
+    }
+  }
   for (const code of ["1002","1004"]) {
     const item=mapping[code]; const found=groups.get(item.join("|"));
     if(found) lancamentos.push({valor:found.valor,debito:"1274",credito:item[0],descricao:`TRANSFERÊNCIA ${item[2]}`,historico:`VR. QUE SE TRANSFERE REF. ${item[2]} MÊS ${mes}, CONF. FOLHA DE PAGAMENTO.`});
@@ -134,5 +167,5 @@ export function calcularFolha(empresa: EmpresaFolha): ResultadoFolha {
   for (const l of lancamentos) { const modelo=modeloFolha.find(item=>item.descricao===l.descricao); if(modelo) l.historico=modelo.historico(mes); }
   lancamentos.sort((a,b)=>(ordem.get(a.descricao) ?? 999)-(ordem.get(b.descricao) ?? 999));
   const liquidoCalculado=lancamentos.reduce((sum,l)=>sum+(l.credito==="1239"?l.valor:0)-(l.debito==="1239"?l.valor:0),0);
-  return {lancamentos,ignorados,pendentes,liquidoCalculado,diferenca:empresa.liquido===null?null:liquidoCalculado-empresa.liquido};
+  return {lancamentos,ignorados,pendentes,liquidoCalculado,diferenca:empresa.liquido===null?null:liquidoCalculado-empresa.liquido,...(incluirFerias?{lancamentosFerias,ajusteFerias}:{})};
 }
