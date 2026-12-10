@@ -3,7 +3,7 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 
-it("lê o novo modelo com saldo e mantém título, saldo e datas nas colunas corretas", async () => {
+it.each([false, true])("lê o modelo com saldo nas duas ordens (título primeiro: %s)", async (tituloPrimeiro) => {
   globalThis.DOMMatrix = class {} as typeof DOMMatrix;
   const bytesPrototype = Uint8Array.prototype as Uint8Array & { toHex?: () => string };
   bytesPrototype.toHex ??= function () { return Array.from(this as Uint8Array, n => n.toString(16).padStart(2, "0")).join(""); };
@@ -17,15 +17,18 @@ it("lê o novo modelo com saldo e mantém título, saldo e datas nas colunas cor
   const page = doc.addPage([792, 612]);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const text = (value: string, x: number, y: number) => page.drawText(value, { x, y, size: 8, font });
-  text("Número título", 55, 570); text("Título", 155, 570); text("Data emissão", 380, 570);
-  text("Data vencimento programado", 465, 570); text("Valor aberto", 550, 555);
-  text("Valor título", 611, 555); text("Data baixa", 685, 555);
-  text("12345", 55, 525); text("FORNECEDOR EXEMPLO", 155, 525);
-  text("01/10/2026", 398, 525); text("12/11/2026", 484, 525);
-  text("300,00", 570, 525); text("1.000,00", 640, 525);
-  text("67890", 55, 500); text("OUTRO FORNECEDOR", 155, 500);
-  text("01/10/2026", 398, 500); text("15/11/2026", 484, 500);
-  text("0,00", 588, 500); text("2.000,00", 640, 500); text("15/11/2026", 696, 500);
+  const fornecedorX = tituloPrimeiro ? 120 : 155;
+  const emissaoX = tituloPrimeiro ? 307 : 380;
+  const programadaX = tituloPrimeiro ? 401 : 465;
+  text("Número título", 55, 570); text("Título", fornecedorX, 570); text("Data emissão", emissaoX, 570);
+  text("Data vencimento programado", programadaX, 570); text(tituloPrimeiro ? "Valor título" : "Valor aberto", 550, 555);
+  text(tituloPrimeiro ? "Valor aberto" : "Valor título", 611, 555); text("Data baixa", 685, 555);
+  text("12345", 55, 525); text("FORNECEDOR EXEMPLO", fornecedorX, 525);
+  text("01/10/2026", emissaoX + 18, 525); text("12/11/2026", programadaX + 18, 525);
+  text(tituloPrimeiro ? "1.000,00" : "300,00", 570, 525); text(tituloPrimeiro ? "300,00" : "1.000,00", 640, 525);
+  text("67890", 55, 500); text("OUTRO FORNECEDOR", fornecedorX, 500);
+  text("01/10/2026", emissaoX + 18, 500); text("15/11/2026", programadaX + 18, 500);
+  text(tituloPrimeiro ? "2.000,00" : "0,00", 570, 500); text(tituloPrimeiro ? "0,00" : "2.000,00", 640, 500); text("15/11/2026", 696, 500);
   const bytes = await doc.save();
   const result = await parsePagamentosPdfDetailed({ arrayBuffer: async () => Uint8Array.from(bytes).buffer } as File);
   expect(result.linhasSuspeitas).toBe(0);
