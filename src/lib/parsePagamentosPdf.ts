@@ -92,16 +92,47 @@ function parsePositionedLine(line: TextItem[], pageWidth: number): PagamentoRow 
   });
 }
 
-function parseRelatorioComSaldo(line: TextItem[], pageWidth: number): PagamentoRow | null {
-  const scale = pageWidth / 792;
-  const column = (start: number, end?: number) => joinColumn(line, start * scale, end === undefined ? undefined : end * scale);
-  const numero = column(40, 145);
-  const fornecedor = column(145, 375);
-  const emissao = column(375, 465);
-  const programada = column(465, 545);
-  const aberto = column(545, 610);
-  const valor = column(610, 685);
-  const baixa = column(685);
+interface ColunasRelatorio {
+  fornecedor: number;
+  emissao: number;
+  programada: number;
+  primeiroValor: number;
+  segundoValor: number;
+  baixa: number;
+  tituloPrimeiro: boolean;
+}
+
+function identificarColunasRelatorio(items: TextItem[], pageWidth: number): ColunasRelatorio | null {
+  const header = (pattern: RegExp) => items.find((item) => pattern.test(item.str.trim()));
+  const fornecedor = header(/^t[ií]tulo$/i);
+  const emissao = header(/^data\s+emiss[aã]o$/i);
+  const programada = header(/^data\s+vencimento\s+programado$/i);
+  const valor = header(/^valor\s+t[ií]tulo$/i);
+  const aberto = header(/^valor\s+(?:em\s+)?aberto$/i);
+  const baixa = header(/^data\s+baixa$/i);
+  if (!fornecedor || !emissao || !programada || !valor || !aberto || !baixa) return null;
+  const margem = 5 * pageWidth / 792;
+  const primeiroValor = Math.min(valor.x, aberto.x) - margem;
+  const segundoValor = Math.max(valor.x, aberto.x) - margem;
+  const colunas = {
+    fornecedor: fornecedor.x - margem, emissao: emissao.x - margem,
+    programada: programada.x - margem, primeiroValor, segundoValor,
+    baixa: baixa.x - margem, tituloPrimeiro: valor.x < aberto.x,
+  };
+  const limites = [colunas.fornecedor, colunas.emissao, colunas.programada, primeiroValor, segundoValor, colunas.baixa];
+  return limites.every((limite, i) => i === 0 || limite > limites[i - 1]) ? colunas : null;
+}
+
+function parseRelatorioComSaldo(line: TextItem[], c: ColunasRelatorio): PagamentoRow | null {
+  const numero = joinColumn(line, 0, c.fornecedor);
+  const fornecedor = joinColumn(line, c.fornecedor, c.emissao);
+  const emissao = joinColumn(line, c.emissao, c.programada);
+  const programada = joinColumn(line, c.programada, c.primeiroValor);
+  const primeiroValor = joinColumn(line, c.primeiroValor, c.segundoValor);
+  const segundoValor = joinColumn(line, c.segundoValor, c.baixa);
+  const valor = c.tituloPrimeiro ? primeiroValor : segundoValor;
+  const aberto = c.tituloPrimeiro ? segundoValor : primeiroValor;
+  const baixa = joinColumn(line, c.baixa);
   if (!/\d/.test(numero) || !/^\d{2}\/\d{2}\/\d{4}$/.test(emissao)
       || !/^\d{1,3}(?:\.\d{3})*,\d{2}$/.test(valor)
       || !/^\d{1,3}(?:\.\d{3})*,\d{2}$/.test(aberto)) return null;
@@ -138,6 +169,7 @@ export async function parsePagamentosPdfDetailed(
   const paginasSemTitulos: number[] = [];
   let linhasSuspeitas = 0;
   let modeloComSaldo = false;
+  let colunasRelatorio: ColunasRelatorio | null = null;
   const paginasComLinhasSuspeitas = new Set<number>();
   onProgress?.({ processedPages: 0, totalPages: pdf.numPages });
 
@@ -155,11 +187,17 @@ export async function parsePagamentosPdfDetailed(
     const pageText = items.map((item) => item.str).join(" ").toLowerCase();
     if (/vencimento\s+programado/.test(pageText)) {
       modeloComSaldo = /valor\s+(?:em\s+)?aberto/.test(pageText);
+      if (modeloComSaldo) {
+        colunasRelatorio = identificarColunasRelatorio(items, viewport.width);
+        if (!colunasRelatorio) {
+          throw new Error("Não foi possível identificar as colunas do relatório de pagamentos no PDF.");
+        }
+      }
     }
     let reconhecidasNaPagina = 0;
     for (const line of groupByLine(items)) {
-      const row = modeloComSaldo
-        ? parseRelatorioComSaldo(line, viewport.width)
+      const row = modeloComSaldo && colunasRelatorio
+        ? parseRelatorioComSaldo(line, colunasRelatorio)
         : parsePositionedLine(line, viewport.width) ?? parsePagamentoLine(joinLine(line));
       if (row) {
         rows.push(row);
