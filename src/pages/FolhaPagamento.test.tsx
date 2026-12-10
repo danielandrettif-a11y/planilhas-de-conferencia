@@ -161,4 +161,39 @@ describe("limpeza de dados da folha", () => {
     expect(sheet.getCell("D28").value).toMatchObject({result:810});
     vi.unstubAllGlobals();
   });
+  it("alterna os modelos e inclui os lançamentos de férias no arquivo", async () => {
+    const eventos=[
+      {codigo:"1",clc:"1000",descricao:"Salário",grupo:"provento",valor:100000,pagina:1},
+      {codigo:"154",clc:"1000",descricao:"Insalubridade Abono Pec.",grupo:"provento",valor:1000,pagina:1},
+      {codigo:"12",clc:"1018",descricao:"Férias",grupo:"provento",valor:10000,pagina:1},
+      {codigo:"281",clc:"1034",descricao:"Adiantamento Férias",grupo:"desconto",valor:11000,pagina:1},
+    ];
+    const company={codigo:"0101",nome:"Empresa Exemplo",competencia:"2026-10",liquido:100000,eventos,errosLeitura:[]};
+    const original=await vi.importActual<typeof import("@/lib/folha")>("@/lib/folha");
+    mocks.lerFolha.mockResolvedValue([company]);
+    mocks.calcularFolha.mockImplementation((e,modo)=>original.calcularFolha(e,modo));
+    const createUrl=vi.fn().mockReturnValue("blob:teste");
+    vi.stubGlobal("URL", Object.assign(URL, {createObjectURL:createUrl,revokeObjectURL:vi.fn()}));
+    vi.spyOn(HTMLAnchorElement.prototype,"click").mockImplementation(()=>{});
+    render(<FolhaPagamento />);
+    fireEvent.change(screen.getByLabelText("Empresa (nome ou código)"), {target:{value:"0101"}});
+    fireEvent.change(screen.getByLabelText("Competência"), {target:{value:"102026"}});
+    fireEvent.change(screen.getByLabelText("PDF da folha"), {target:{files:[new File(["teste"],"folha.pdf")]}});
+    await screen.findByText("Valores conferem.");
+    const chave=screen.getByRole("switch",{name:"Incluir férias na folha"});
+    fireEvent.click(chave);
+    await waitFor(()=>expect(mocks.calcularFolha).toHaveBeenLastCalledWith(company,true));
+    await screen.findByText("Valores conferem.");
+    fireEvent.click(screen.getByRole("button",{name:"Baixar importação"}));
+    await waitFor(()=>expect(createUrl).toHaveBeenCalled());
+    const ExcelJS=(await import("exceljs")).default;
+    const workbook=new ExcelJS.Workbook();
+    await workbook.xlsx.load(await (createUrl.mock.calls[0][0] as Blob).arrayBuffer());
+    const sheet=workbook.getWorksheet("Planilha1")!;
+    const rows=sheet.getSheetValues() as unknown[][];
+    expect(rows.some(r=>r && r[2]===10 && r[3]===1239 && r[4]===1246)).toBe(true);
+    expect(rows.some(r=>r && r[2]===100 && r[3]===2016 && r[4]===1246)).toBe(true);
+    expect(rows.some(r=>r && r[2]===110 && r[3]===1246 && r[4]===321)).toBe(true);
+    vi.unstubAllGlobals();
+  });
 });
