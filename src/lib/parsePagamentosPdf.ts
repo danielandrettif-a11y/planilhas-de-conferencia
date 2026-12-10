@@ -92,6 +92,25 @@ function parsePositionedLine(line: TextItem[], pageWidth: number): PagamentoRow 
   });
 }
 
+function parseRelatorioComSaldo(line: TextItem[], pageWidth: number): PagamentoRow | null {
+  const scale = pageWidth / 792;
+  const column = (start: number, end?: number) => joinColumn(line, start * scale, end === undefined ? undefined : end * scale);
+  const numero = column(40, 145);
+  const fornecedor = column(145, 375);
+  const emissao = column(375, 465);
+  const programada = column(465, 545);
+  const aberto = column(545, 610);
+  const valor = column(610, 685);
+  const baixa = column(685);
+  if (!/\d/.test(numero) || !/^\d{2}\/\d{2}\/\d{4}$/.test(emissao)
+      || !/^\d{1,3}(?:\.\d{3})*,\d{2}$/.test(valor)
+      || !/^\d{1,3}(?:\.\d{3})*,\d{2}$/.test(aberto)) return null;
+  return parsePagamentoColumns({
+    numero, fornecedor, dataEmissao: emissao, dataProgramada: programada,
+    valorTitulo: valor, valorAberto: aberto, dataBaixa: baixa,
+  });
+}
+
 function validateRows(rows: PagamentoRow[]): void {
   if (rows.length === 0) throw new Error("Nenhum título foi reconhecido no PDF.");
 
@@ -118,6 +137,7 @@ export async function parsePagamentosPdfDetailed(
   const rows: PagamentoRow[] = [];
   const paginasSemTitulos: number[] = [];
   let linhasSuspeitas = 0;
+  let modeloComSaldo = false;
   const paginasComLinhasSuspeitas = new Set<number>();
   onProgress?.({ processedPages: 0, totalPages: pdf.numPages });
 
@@ -132,9 +152,15 @@ export async function parsePagamentosPdfDetailed(
       items.push({ str: item.str, x: item.transform[4], y: item.transform[5], w: item.width ?? 0 });
     }
 
+    const pageText = items.map((item) => item.str).join(" ").toLowerCase();
+    if (/vencimento\s+programado/.test(pageText)) {
+      modeloComSaldo = /valor\s+(?:em\s+)?aberto/.test(pageText);
+    }
     let reconhecidasNaPagina = 0;
     for (const line of groupByLine(items)) {
-      const row = parsePositionedLine(line, viewport.width) ?? parsePagamentoLine(joinLine(line));
+      const row = modeloComSaldo
+        ? parseRelatorioComSaldo(line, viewport.width)
+        : parsePositionedLine(line, viewport.width) ?? parsePagamentoLine(joinLine(line));
       if (row) {
         rows.push(row);
         reconhecidasNaPagina++;
