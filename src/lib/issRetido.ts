@@ -2,7 +2,7 @@ export type NotaIss = { chave: string; data: string; numero: string; fornecedor:
 export type ResultadoXml = { tipo: 'incluida'; nota: NotaIss } | { tipo: 'ignorada' | 'revisar'; motivo: string };
 
 // Restrito ao leiaute NFS-e nacional dos exemplos. Nunca deduz retenção pela existência de vISSQN.
-export function lerNotaIss(xml: string): ResultadoXml {
+export function lerNotaIss(xml: string, documentoEmpresa?: string): ResultadoXml {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror') || doc.documentElement.localName !== 'NFSe' || doc.documentElement.namespaceURI !== 'http://www.sped.fazenda.gov.br/nfse') return {tipo:'revisar', motivo:'XML inválido ou leiaute diferente da NFS-e nacional.'};
   const filho = (el: Element | null, nome: string) => el ? Array.from(el.children).find(e => e.localName === nome) ?? null : null;
@@ -11,6 +11,13 @@ export function lerNotaIss(xml: string): ResultadoXml {
   const nf = filho(doc.documentElement,'infNFSe');
   const dps = caminho(nf,'DPS','infDPS');
   if (!nf || !dps) return {tipo:'revisar', motivo:'Dados da NFS-e ou da DPS não encontrados.'};
+  const tomador=texto(dps,'toma','CNPJ') || texto(dps,'toma','CPF'), nomeTomador=texto(dps,'toma','xNome');
+  if (documentoEmpresa !== undefined) {
+    const informado = documentoEmpresa.replace(/\D/g, '');
+    if (!/^(?:\d{11}|\d{14})$/.test(informado)) return {tipo:'revisar',motivo:'Informe um CNPJ ou CPF completo da empresa.'};
+    if (!/^(?:\d{11}|\d{14})$/.test(tomador)) return {tipo:'revisar',motivo:'CNPJ/CPF do tomador não identificado; nota não incluída.'};
+    if (tomador !== informado) return {tipo:'ignorada',motivo:'CNPJ/CPF do tomador diferente da empresa informada; nota não incluída.'};
+  }
   const ret = texto(dps,'valores','trib','tribMun','tpRetISSQN');
   if (ret === '1') return {tipo:'ignorada',motivo:'ISS não retido.'};
   if (ret === '3') return {tipo:'revisar',motivo:'ISS retido por intermediário; confira o responsável.'};
@@ -19,7 +26,6 @@ export function lerNotaIss(xml: string): ResultadoXml {
   const chave=nf.getAttribute('Id') ?? '';
   const numero=texto(nf,'nNFSe'), data=texto(dps,'dhEmi').slice(0,10);
   const fornecedor=texto(nf,'emit','xNome'), documento=texto(nf,'emit','CNPJ') || texto(nf,'emit','CPF');
-  const tomador=texto(dps,'toma','CNPJ') || texto(dps,'toma','CPF'), nomeTomador=texto(dps,'toma','xNome');
   const bruto=texto(dps,'valores','vServPrest','vServ'), imposto=texto(nf,'valores','vISSQN');
   const valor=Number(bruto), iss=Number(imposto);
   if (!chave || !numero || !/^\d{4}-\d{2}-\d{2}$/.test(data) || !fornecedor || !/^\d{11}$|^\d{14}$/.test(documento) || !/^\d{11}$|^\d{14}$/.test(tomador) || !bruto || !imposto || !Number.isFinite(valor) || !Number.isFinite(iss) || valor <= 0 || iss <= 0) return {tipo:'revisar',motivo:'Faltam dados essenciais ou valores válidos para a planilha.'};
