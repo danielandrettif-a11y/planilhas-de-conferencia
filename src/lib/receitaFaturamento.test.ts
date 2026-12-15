@@ -67,25 +67,25 @@ it("preserva impostos sem convênio identificável e sinaliza a conferência",()
 
 it("padroniza IR retido com convênio explícito e mantém IRPJ separado",()=>{
  const linhas=[["DÉB.","CRÉD.","VALOR","DIA","HISTÓRICO"],
-  [253,1715,5,"01/10/2026","Valor do IR\\Retido   Do EXEMPLO"],
+  [253,1715,5,"01/10/2026","Valor do IR\\Retido   Do ALFA"],
   [253,1715,6,"01/10/2026","Valor do IRRF Retido Do EXEMPLO NF 804"],
   [253,1715,7,"01/10/2026","VALOR IRPJ NF 804"],
   [28,1715,100,"01/10/2026","EMPRESA EXEMPLO NF 804"]];
  const saida=transformarReceita(identificarReceitasFaturamento([linhas],false,[0])[0].receitas);
- expect(saida[0].historico).toBe("VALOR IRRF RETIDO NA FONTE DO CONVÊNIO EXEMPLO REFERENTE SERVIÇOS PRESTADOS.");
+ expect(saida[0].historico).toBe("VALOR IRRF RETIDO NA FONTE DO CONVÊNIO ALFA REFERENTE SERVIÇOS PRESTADOS.");
  expect(saida[1].historico).toBe("VALOR IRRF RETIDO NA FONTE NF 804 DO CONVÊNIO EMPRESA EXEMPLO REFERENTE SERVIÇOS PRESTADOS.");
  expect(saida[2].historico).toContain("VALOR I.R.P.J. À REC-ÓRG. PÚBLICO.");
 });
 
 it("padroniza ISS com pontos e convênio no histórico, usando a NF da coluna",()=>{
  const linhas=[["DÉB.","CRÉD.","VALOR","DIA","DOC","HISTÓRICO"],
-  [253,1715,5,"01/10/2026","801","Valor do I.S.S. À Recuperar DO EXEMPLO"],
-  [253,1715,6,"01/10/2026","802","Valor do I.S.S. À Recuperar do EXEMPLO"],
-  [253,1715,7,"01/10/2026","803","Valor do I.S.S. À Recuperar DO EXEMPLO"]];
+  [253,1715,5,"01/10/2026","801","Valor do I.S.S. À Recuperar DO ALFA"],
+  [253,1715,6,"01/10/2026","802","Valor do I.S.S. À Recuperar do Plano Beta"],
+  [253,1715,7,"01/10/2026","803","Valor do I.S.S. À Recuperar DO Grupo Gama"]];
  const saida=transformarReceita(identificarReceitasFaturamento([linhas],false,[0])[0].receitas);
  expect(saida.map(x=>x.historico)).toEqual([
-  "VALOR DO I.S.S. Á RECUPERAR NF 801 DO CONVÊNIO EXEMPLO REFERENTE SERVIÇOS PRESTADOS.",
-  "VALOR DO I.S.S. Á RECUPERAR NF 802 DO CONVÊNIO EXEMPLO REFERENTE SERVIÇOS PRESTADOS.",
-  "VALOR DO I.S.S. Á RECUPERAR NF 803 DO CONVÊNIO EXEMPLO REFERENTE SERVIÇOS PRESTADOS.",
+  "VALOR DO I.S.S. Á RECUPERAR NF 801 DO CONVÊNIO ALFA REFERENTE SERVIÇOS PRESTADOS.",
+  "VALOR DO I.S.S. Á RECUPERAR NF 802 DO CONVÊNIO PLANO BETA REFERENTE SERVIÇOS PRESTADOS.",
+  "VALOR DO I.S.S. Á RECUPERAR NF 803 DO CONVÊNIO GRUPO GAMA REFERENTE SERVIÇOS PRESTADOS.",
  ]);
 });
