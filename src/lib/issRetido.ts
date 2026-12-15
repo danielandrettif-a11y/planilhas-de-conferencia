@@ -1,0 +1,42 @@
+export type NotaIss = { chave: string; data: string; numero: string; fornecedor: string; documento: string; tomador: string; nomeTomador: string; valor: number; iss: number };
+export type ResultadoXml = { tipo: 'incluida'; nota: NotaIss } | { tipo: 'ignorada' | 'revisar'; motivo: string };
+
+// Restrito ao leiaute NFS-e nacional dos exemplos. Nunca deduz retenção pela existência de vISSQN.
+export function lerNotaIss(xml: string): ResultadoXml {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.querySelector('parsererror') || doc.documentElement.localName !== 'NFSe' || doc.documentElement.namespaceURI !== 'http://www.sped.fazenda.gov.br/nfse') return {tipo:'revisar', motivo:'XML inválido ou leiaute diferente da NFS-e nacional.'};
+  const filho = (el: Element | null, nome: string) => el ? Array.from(el.children).find(e => e.localName === nome) ?? null : null;
+  const caminho = (el: Element | null, ...nomes: string[]) => nomes.reduce<Element | null>((e,n) => filho(e,n),el);
+  const texto = (el: Element | null, ...nomes: string[]) => caminho(el,...nomes)?.textContent?.trim() ?? '';
+  const nf = filho(doc.documentElement,'infNFSe');
+  const dps = caminho(nf,'DPS','infDPS');
+  if (!nf || !dps) return {tipo:'revisar', motivo:'Dados da NFS-e ou da DPS não encontrados.'};
+  const ret = texto(dps,'valores','trib','tribMun','tpRetISSQN');
+  if (ret === '1') return {tipo:'ignorada',motivo:'ISS não retido.'};
+  if (ret === '3') return {tipo:'revisar',motivo:'ISS retido por intermediário; confira o responsável.'};
+  if (ret !== '2') return {tipo:'revisar',motivo:'Retenção de ISS não identificada.'};
+  if (texto(nf,'cStat') !== '100') return {tipo:'revisar',motivo:'Situação de emissão não reconhecida; confira a nota.'};
+  const chave=nf.getAttribute('Id') ?? '';
+  const numero=texto(nf,'nNFSe'), data=texto(dps,'dhEmi').slice(0,10);
+  const fornecedor=texto(nf,'emit','xNome'), documento=texto(nf,'emit','CNPJ') || texto(nf,'emit','CPF');
+  const tomador=texto(dps,'toma','CNPJ') || texto(dps,'toma','CPF'), nomeTomador=texto(dps,'toma','xNome');
+  const bruto=texto(dps,'valores','vServPrest','vServ'), imposto=texto(nf,'valores','vISSQN');
+  const valor=Number(bruto), iss=Number(imposto);
+  if (!chave || !numero || !/^\d{4}-\d{2}-\d{2}$/.test(data) || !fornecedor || !/^\d{11}$|^\d{14}$/.test(documento) || !/^\d{11}$|^\d{14}$/.test(tomador) || !bruto || !imposto || !Number.isFinite(valor) || !Number.isFinite(iss) || valor <= 0 || iss <= 0) return {tipo:'revisar',motivo:'Faltam dados essenciais ou valores válidos para a planilha.'};
+  return {tipo:'incluida',nota:{chave,data,numero,fornecedor,documento,tomador,nomeTomador,valor,iss}};
+}
+
+export function formatarDocumento(s:string) { return s.length===14 ? s.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : s.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4'); }
+export async function criarPlanilhaIss(notas: NotaIss[], empresa:string) {
+  const ExcelJS = await import('exceljs');
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('ISS retido');
+  ws.addRow(['ISS retido - '+empresa]); ws.mergeCells('A1:F1');
+  ws.addRow(['Data','NF da nota','Nome do fornecedor','CNPJ/CPF','Valor da nota','Valor do ISS']);
+  for (const n of notas) { const [a,m,d]=n.data.split('-').map(Number); ws.addRow([new Date(a,m-1,d,12),n.numero,n.fornecedor,formatarDocumento(n.documento),n.valor,n.iss]); }
+  const total=ws.addRow(['Total','','','', {formula:`SUM(E3:E${notas.length+2})`,result: notas.reduce((s,n)=>s+n.valor,0)}, {formula:`SUM(F3:F${notas.length+2})`,result:notas.reduce((s,n)=>s+n.iss,0)}]);
+  ws.columns=[{width:15},{width:16},{width:45},{width:23},{width:19},{width:19}];
+  ws.getColumn(1).numFmt='dd/mm/yyyy'; ws.getColumn(5).numFmt=ws.getColumn(6).numFmt='#,##0.00';
+  [ws.getRow(1),ws.getRow(2),total].forEach(row=>{row.font={bold:true,color:{argb:'FFFFFFFF'}};row.eachCell(cell=>{cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF155E75'}};cell.alignment={vertical:'middle'};});row.height=23;});
+  ws.views=[{state:'frozen',ySplit:2}]; ws.autoFilter={from:'A2',to:`F${notas.length+2}`};
+  return wb.xlsx.writeBuffer();
+}
