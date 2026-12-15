@@ -1,0 +1,9 @@
+import { describe, expect, it } from 'vitest';
+import { lerNotaIss, criarPlanilhaIss } from './issRetido';
+import ExcelJS from 'exceljs';
+const xml=(ret='2')=>`<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse"><infNFSe Id="NFS123"><nNFSe>470</nNFSe><cStat>100</cStat><emit><CNPJ>11111111111111</CNPJ><xNome>Fornecedor</xNome></emit><valores><vISSQN>438.12</vISSQN></valores><DPS><infDPS><dhEmi>2026-11-19T13:24:50-03:00</dhEmi><toma><CNPJ>22222222222222</CNPJ><xNome>Empresa</xNome></toma><valores><vServPrest><vServ>14604.00</vServ></vServPrest><trib><tribMun><tpRetISSQN>${ret}</tpRetISSQN></tribMun></trib></valores></infDPS></DPS></infNFSe></NFSe>`;
+describe('NFS-e com ISS retido',()=>{
+ it('lê apenas a retenção pelo tomador',()=>{const r=lerNotaIss(xml());expect(r.tipo).toBe('incluida');if(r.tipo==='incluida')expect(r.nota).toMatchObject({numero:'470',valor:14604,iss:438.12,data:'2026-11-19'});expect(lerNotaIss(xml('1')).tipo).toBe('ignorada');expect(lerNotaIss(xml('3')).tipo).toBe('revisar');expect(lerNotaIss(xml('')).tipo).toBe('revisar');});
+ it('encaminha XMLs inválidos ou sem valores para revisão',()=>{expect(lerNotaIss('<nota/>').tipo).toBe('revisar');expect(lerNotaIss(xml().replace('<vISSQN>438.12</vISSQN>','')).tipo).toBe('revisar');expect(lerNotaIss(xml().replace('<cStat>100</cStat>','<cStat>999</cStat>')).tipo).toBe('revisar');});
+ it('gera os valores, documentos e totais em Excel',async()=>{const r=lerNotaIss(xml());if(r.tipo!=='incluida')throw Error();const buffer=await criarPlanilhaIss([r.nota],'Empresa');const wb=new ExcelJS.Workbook();await wb.xlsx.load(buffer);const ws=wb.getWorksheet('ISS retido')!;expect(ws.getCell('D3').value).toBe(['11','111','111/1111-11'].join('.'));expect(ws.getCell('E3').value).toBe(14604);expect(ws.getCell('F3').value).toBe(438.12);expect(ws.getCell('E4').value).toMatchObject({formula:'SUM(E3:E3)',result:14604});});
+});
