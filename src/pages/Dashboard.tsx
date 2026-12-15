@@ -14,14 +14,16 @@ import Recebimentos from "./Recebimentos";
 import ConversorArquivos from "./ConversorArquivos";
 import SimplificadorExtrato from "./SimplificadorExtrato";
 import DecimoTerceiroMensal from "./DecimoTerceiroMensal";
+import IssRetido from "./IssRetido";
 
 declare const __SITE_BUILD_TIME__: string;
 const ultimaAtualizacao = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }).format(new Date(__SITE_BUILD_TIME__));
 
 type Area = "inicio" | "conferencias" | "lancamento";
-type ModuleId = "folha" | "ferias" | "autonomo" | "decimo" | "faturamento" | "desacoplador" | "recebimentos" | "conversor" | "extrato";
+type ModuleId = "folha" | "ferias" | "autonomo" | "decimo" | "faturamento" | "desacoplador" | "recebimentos" | "conversor" | "extrato" | "iss";
 
 const modules = [
+  { id: "iss", title: "ISS retido por XML", description: "Gere uma planilha com notas de serviço e ISS retido.", icon: ReceiptText },
   { id: "folha", title: "Folha de pagamento", description: "Organize os lançamentos da folha de pagamento.", icon: WalletCards },
   { id: "ferias", title: "Férias", description: "Prepare os lançamentos relacionados às férias.", icon: CalendarDays },
   { id: "autonomo", title: "Autônomo", description: "Organize os lançamentos de profissionais autônomos.", icon: HardHat },
@@ -121,7 +123,7 @@ const Dashboard = () => {
               <button type="button" onClick={() => setSelected(null)} className="mb-8 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar para {grupo ? grupos[grupo].title : "Lançamento"}
               </button>
-              {selected === "folha" ? <FolhaPagamento /> : selected === "autonomo" ? <Autonomo /> : selected === "ferias" ? <Ferias /> : selected === "decimo" ? <DecimoTerceiroMensal /> : selected === "desacoplador" ? <DesacopladorPdf /> : selected === "faturamento" ? <Faturamento /> : selected === "recebimentos" ? <Recebimentos /> : selected === "conversor" ? <ConversorArquivos /> : selected === "extrato" ? <SimplificadorExtrato /> : <div className="rounded-3xl border border-border bg-card p-8 shadow-[var(--shadow-soft)] sm:p-12">
+              {selected === "iss" ? <IssRetido /> : selected === "folha" ? <FolhaPagamento /> : selected === "autonomo" ? <Autonomo /> : selected === "ferias" ? <Ferias /> : selected === "decimo" ? <DecimoTerceiroMensal /> : selected === "desacoplador" ? <DesacopladorPdf /> : selected === "faturamento" ? <Faturamento /> : selected === "recebimentos" ? <Recebimentos /> : selected === "conversor" ? <ConversorArquivos /> : selected === "extrato" ? <SimplificadorExtrato /> : <div className="rounded-3xl border border-border bg-card p-8 shadow-[var(--shadow-soft)] sm:p-12">
                 <div className="mb-6 inline-flex rounded-2xl bg-primary/10 p-4 text-primary"><selectedModule.icon className="h-7 w-7" aria-hidden="true" /></div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Lançamento</p>
                 <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{selectedModule.title}</h1>
@@ -158,9 +160,9 @@ const Dashboard = () => {
                 <p className="mt-3 text-muted-foreground">Escolha uma área para acessar suas funcionalidades de lançamento.</p>
               </div>
               <div className="mt-9 grid gap-4 sm:grid-cols-2">
-                {(["folha", "faturamento", "banco", "ferramentas"] as const).map(id => {
-                  const item = id === "faturamento" ? modules.find(module => module.id === "faturamento")! : grupos[id];
-                  return <button key={id} type="button" onClick={() => id === "faturamento" ? setSelected("faturamento") : setGrupo(id)} className="group flex min-h-44 flex-col items-start rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {(["folha", "faturamento", "iss", "banco", "ferramentas"] as const).map(id => {
+                  const item = (id === "faturamento" || id === "iss") ? modules.find(module => module.id === id)! : grupos[id];
+                  return <button key={id} type="button" onClick={() => (id === "faturamento" || id === "iss") ? setSelected(id) : setGrupo(id)} className="group flex min-h-44 flex-col items-start rounded-2xl border border-border bg-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[var(--shadow-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     <span className="flex w-full items-start justify-between"><span className="rounded-xl bg-primary/10 p-3 text-primary"><item.icon className="h-5 w-5" aria-hidden="true" /></span><ArrowUpRight className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" /></span>
                     <span className="mt-5 text-lg font-semibold">{item.title}</span>
                     <span className="mt-1 text-sm text-muted-foreground">{item.description}</span>
