@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { converterGrupoFaturamento, type Linha, type ResultadoFaturamento, type LancamentoFaturamento } from "@/lib/faturamento";
 import { transformarReceita } from "@/lib/receitaFaturamento";
-import { identificarReceitasFaturamento, identificarMapasFaturamento } from "@/lib/normalizadorFaturamento";
+import { identificarReceitasFaturamento, identificarMapasFaturamento, type AjusteColunaMapa, type ColunaPendenteMapa } from "@/lib/normalizadorFaturamento";
 
 const painel = "space-y-4 rounded-2xl border bg-card p-6";
 const botao = "rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50";
@@ -13,7 +13,20 @@ type Mapa = {
   semNota?: number;
   erro: string;
   resultado: ResultadoFaturamento | null;
+  pendencias?: ColunaPendenteMapa[];
+  ignorouColunas?: boolean;
 };
+
+const rotulosCampos: Record<AjusteColunaMapa["destino"], string> = {
+  irf: "IRRF / IR", irpj: "IRPJ de órgão público", pis: "PIS", cofins: "COFINS", csll: "CSLL", iss: "ISS",
+  inss: "INSS", taxas: "Taxas", juros: "Juros", liquido: "Valor líquido", bruto: "Valor bruto (conferência)",
+  lei: "Total da Lei 10.833 (conferência)", guiaIss: "Guia de ISS (não gera lançamento)", ignorar: "Ignorar esta coluna",
+};
+function letraColuna(coluna: number) {
+  let n = coluna + 1, letra = "";
+  while (n > 0) { n--; letra = String.fromCharCode(65 + n % 26) + letra; n = Math.floor(n / 26); }
+  return letra;
+}
 
 export default function Faturamento() {
   const [modo, setModo] = useState<"receita" | "mapa">("mapa");
@@ -25,11 +38,14 @@ export default function Faturamento() {
   const [ocupado, setOcupado] = useState<"leitura" | "download" | null>(null);
   const [erro, setErro] = useState("");
   const [status, setStatus] = useState("");
+  const [escolhasColunas, setEscolhasColunas] = useState<Record<number, AjusteColunaMapa["destino"] | "">>({});
   const campo = useRef<HTMLInputElement>(null);
   const versao = useRef(0);
   const downloads = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const receita = receitas.find(r => r.aba === receitaSelecionada);
   const mapa = mapas.find(m => m.aba === selecionada);
+  const destinosEscolhidos = Object.values(escolhasColunas).filter(v => v && v !== "ignorar");
+  const destinosRepetidos = new Set(destinosEscolhidos).size !== destinosEscolhidos.length;
 
   useEffect(() => {
     const links = downloads.current;
@@ -51,6 +67,7 @@ export default function Faturamento() {
     setSelecionada(null);
     setErro("");
     setStatus("");
+    setEscolhasColunas({});
   }
 
   function limpar() {
@@ -60,7 +77,7 @@ export default function Faturamento() {
     if (campo.current) campo.current.value = "";
   }
 
-  async function ler(arquivo: File) {
+  async function ler(arquivo: File, ajustes?: { aba: number; colunas: AjusteColunaMapa[] }) {
     const atual = ++versao.current;
     limparMapas();
     setOcupado("leitura");
@@ -82,7 +99,7 @@ export default function Faturamento() {
         livro.Sheets[nome], { header: 1, raw: true, blankrows: true },
       ));
       const base1904 = !!livro.Workbook?.WBProps?.date1904;
-      const encontrados = modo === "receita" ? [] : identificarMapasFaturamento(abas, base1904, linhasIniciais);
+      const encontrados = modo === "receita" ? [] : identificarMapasFaturamento(abas, base1904, linhasIniciais, ajustes ? { [ajustes.aba]: ajustes.colunas } : {});
       const receitasEncontradas = modo === "mapa" ? [] : identificarReceitasFaturamento(abas, base1904, linhasIniciais);
       const opcoesReceita = receitasEncontradas.map(r => ({ aba: r.aba, nome: nomes[r.aba - 1], erro: r.erro, lancamentos: transformarReceita(r.receitas) }));
       setReceitas(opcoesReceita);
@@ -96,20 +113,22 @@ export default function Faturamento() {
         return;
       }
 
-      const opcoes = encontrados.map(({ aba, notas, erro }): Mapa => {
+      const opcoes = encontrados.map(({ aba, notas, erro, pendencias }): Mapa => {
         const nome = nomes[aba - 1];
-        if (erro) return { aba, nome, notas: 0, erro, resultado: null };
+        if (erro) return { aba, nome, notas: 0, erro, resultado: null, pendencias };
         try {
           const resultado = converterGrupoFaturamento({
             id: String(aba), rotulo: nome, notas, receitas: [], abasMapa: 1, classificar: false, avisos: [],
           });
-          return { aba, nome, notas: notas.length, semNota: notas.filter(n => !n.doc).length, erro: "", resultado };
+          return { aba, nome, notas: notas.length, semNota: notas.filter(n => !n.doc).length, erro: "", resultado, ignorouColunas: ajustes?.aba === aba && ajustes.colunas.some(c => c.destino === "ignorar") };
         } catch (e) {
           return { aba, nome, notas: notas.length, resultado: null, erro: e instanceof Error ? e.message : "Não foi possível gerar lançamentos." };
         }
       });
       setMapas(opcoes);
-      if (opcoes.length === 1) setSelecionada(opcoes[0].aba);
+      if (ajustes && opcoes.some(opcao => opcao.aba === ajustes.aba)) {
+        setSelecionada(ajustes.aba);
+      } else if (opcoes.length === 1) setSelecionada(opcoes[0].aba);
     } catch {
       if (atual === versao.current) setErro("Não foi possível abrir a planilha. Confira se o arquivo está em formato .xlsx, .xls ou .ods.");
     } finally {
@@ -202,12 +221,12 @@ export default function Faturamento() {
           className="mt-2 block w-full rounded-lg border border-input bg-background p-3"
           onChange={e => { const arquivo = e.target.files?.[0]; if (arquivo) void ler(arquivo); }} />
       </label>
-      <p className="text-sm text-muted-foreground">O sistema identifica as abas conforme a opção escolhida. Débito e crédito ficam em branco para preenchimento.</p>
-      {(ocupado || mapas.length > 0 || ignoradas.length > 0 || erro || status) &&
+      <p className="text-sm text-muted-foreground">O sistema organiza os dados automaticamente e avisa se alguma coluna precisar de conferência. Débito e crédito ficam em branco para preenchimento.</p>
+      {(ocupado || mapas.length > 0 || receitas.length > 0 || ignoradas.length > 0 || erro || status) &&
         <button type="button" className="text-sm underline" onClick={limpar}>Limpar</button>}
     </div>
 
-    {ocupado === "leitura" && <p role="status">Procurando mapas de faturamento...</p>}
+    {ocupado === "leitura" && <p role="status">Organizando e conferindo a planilha...</p>}
     {ignoradas.length > 0 && <aside className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
       <strong>Abas ignoradas</strong>
       <p>{ignoradas.join(", ")}</p>
@@ -223,14 +242,35 @@ export default function Faturamento() {
       <legend className="px-1 font-semibold">Escolha o mapa para baixar</legend>
       {mapas.map(m => <label className="flex gap-2 text-sm" key={m.aba}>
         <input type="radio" name="mapa-faturamento" checked={selecionada === m.aba} onChange={() => {
-          setSelecionada(m.aba); setErro(""); setStatus("");
+          setSelecionada(m.aba); setErro(""); setStatus(""); setEscolhasColunas({});
         }} />
         {m.nome}
       </label>)}
     </fieldset>}
 
     {mapa?.erro && <p role="alert" className="rounded-xl bg-destructive/10 p-4 text-destructive">{mapa.erro}</p>}
+    {!!mapa?.pendencias?.length && <div className={painel}>
+      <h2 className="text-lg font-semibold">Confira somente estas colunas</h2>
+      <p className="text-sm text-muted-foreground">Encontramos valores nestas colunas, mas não identificamos o destino com segurança. Selecione o que representam; as demais colunas já foram organizadas.</p>
+      {mapa.pendencias.map(p => <label key={p.coluna} className="block text-sm font-medium">
+        Coluna {letraColuna(p.coluna)}{p.titulo ? ` — ${p.titulo}` : " — sem título"}
+        <select className="mt-2 block w-full rounded-lg border border-input bg-background p-3" value={escolhasColunas[p.coluna] ?? ""}
+          onChange={e => setEscolhasColunas(v => ({ ...v, [p.coluna]: e.target.value as AjusteColunaMapa["destino"] | "" }))}>
+          <option value="">Selecione o que representa</option>
+          {p.destinos.map(destino => <option key={destino} value={destino}>{rotulosCampos[destino]}</option>)}
+        </select>
+      </label>)}
+      {Object.values(escolhasColunas).includes("ignorar") && <p className="text-sm text-amber-700">Valores de colunas ignoradas não entrarão na importação nem na conferência.</p>}
+      {destinosRepetidos && <p className="text-sm text-destructive">Escolha um destino diferente para cada coluna.</p>}
+      <button type="button" className={botao} disabled={ocupado !== null || destinosRepetidos || mapa.pendencias.some(p => !escolhasColunas[p.coluna])}
+        onClick={() => {
+          const arquivo = campo.current?.files?.[0];
+          if (arquivo) void ler(arquivo, { aba: mapa.aba, colunas: mapa.pendencias!.map(p => ({ coluna: p.coluna, destino: escolhasColunas[p.coluna] as AjusteColunaMapa["destino"] })) });
+        }}>Confirmar e organizar</button>
+    </div>}
     {((modo === "receita" && receita && !receita.erro) || (modo === "mapa" && mapa?.resultado)) && <div className={painel}>
+      <h2 className="text-lg font-semibold">Organização concluída</h2>
+      {mapa?.ignorouColunas && modo === "mapa" && <p className="text-sm text-amber-700">Você optou por ignorar valores de uma ou mais colunas. Eles não estarão na importação nem na conferência.</p>}
       {mapa?.resultado && modo !== "receita" && <div><h2 className="text-lg font-semibold">{mapa.nome}</h2><p>{mapa.notas} registro(s) no mapa.</p></div>}
       {receita && modo !== "mapa" && <>
         <p>{receita.nome} · {receita.lancamentos.length} lançamento(s) de receita.</p>
