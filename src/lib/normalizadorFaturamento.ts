@@ -215,8 +215,9 @@ function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean,linhaIni
 
 export type AjusteColunaMapa={coluna:number;destino:Natureza|"bruto"|"lei"|"guiaIss"|"ignorar"};
 export type ColunaPendenteMapa={coluna:number;titulo:string;destinos:AjusteColunaMapa["destino"][]};
-export function identificarMapasFaturamento(abas: Linha[][], base1904: boolean, linhasIniciais: number[], escolhas: Record<number,AjusteColunaMapa[]> = {}) {
-  return abas.flatMap((linhas, i) => {
+type MapaIdentificado={aba:number;notas:NotaNormalizada[];erro:string;pendencias?:ColunaPendenteMapa[]};
+export function identificarMapasFaturamento(abas: Linha[][], base1904: boolean, linhasIniciais: number[], escolhas: Record<number,AjusteColunaMapa[]> = {}):MapaIdentificado[] {
+  return abas.flatMap<MapaIdentificado>((linhas, i) => {
     const cabecalho = detectarMapa(linhas);
     if (!cabecalho || !naturezas.some(c => c !== "liquido" && c !== "juros" && c !== "taxas" && cabecalho.mapa[c] !== undefined)) return [];
     const aba = i + 1;
