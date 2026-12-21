@@ -96,3 +96,55 @@ it("reconhece mapa de retenções com cabeçalho de convênio vazio e datas mist
  expect(identificarMapasFaturamento([[h,["CONVÊNIO","1","31/02/26",100,0,0,0,0,0,0,100]]],false,[0])[0].erro).toContain("data inválida");
  expect(identificarMapasFaturamento([[h.slice(0,7).concat(["CSLL","ISS/TX","LIQUIDO"])]],false,[0])).toEqual([]);
 });
+
+it("lê modelos de receita com títulos de contas incompletos e cabeçalho repetido",()=>{
+ for(const titulo of [["","CRÉD.","VALOR","DIA","COMPLEMENTO HISTÓRICO"],["DOC","DÉB.","VALOR","DIA","COMPLEMENTO DO HISTÓRICO"]]){
+  const linhas:Linha[]=[titulo,[42,231,120,"01/11/2026","CONVÊNIO EXEMPLO NF 123"],titulo,[84,231,50,"02/11/2026","OUTRO EXEMPLO NF 124"]];
+  const resultado=identificarReceitasFaturamento([linhas],false,[0])[0];
+  expect(resultado.erro).toBe("");
+  expect(resultado.receitas.map(r=>[r.valor,r.doc])).toEqual([[12000,"123"],[5000,"124"]]);
+ }
+});
+
+it("lê retenções com nomes sob o título de lei e pula totais",()=>{
+ const modelos:Linha[][]=[
+  [["LEI","","APRES.","IRF","PIS","COFINS","TAXAS","CSLL","ISS/TX","LIQ.REC",""],["CLIENTE EXEMPLO","C\\NF",100,1,2,3,0,1,0,93,"01/11/2026"],["TOTAL GERAL","",100,1,2,3,0,1,0,93,"'"]],
+  [["LEI 10.833","NOTA","VALOR","IR\\F","PIS","COFINS","IR\\OP","CSLL","ISS","TAXA","LÍQUIDO","PAGAMENTO"],["CLIENTE EXEMPLO",123,100,1,2,3,0,1,0,0,93,"01/11/2026"],["SUB TOTAL","",100,1,2,3,0,1,0,0,93,""]],
+ ];
+ for(const linhas of modelos){
+  const resultado=identificarMapasFaturamento([linhas],false,[0])[0];
+  expect(resultado.erro).toBe("");
+  expect(resultado.notas).toHaveLength(1);
+  expect(resultado.notas[0].valores).toMatchObject({irf:100,pis:200,cofins:300,csll:100,liquido:9300});
+ }
+ expect(identificarMapasFaturamento([modelos[0]],false,[0])[0].notas[0].doc).toBe("C/NF");
+ const desconhecida=modelos[1].map(r=>[...r]);
+ desconhecida[1][6]=5;
+ expect(identificarMapasFaturamento([desconhecida],false,[0])[0].erro).toContain("colunas sem identificação");
+});
+
+it("organiza títulos vazios apenas quando os dados indicam colunas sem ambiguidade",()=>{
+ const h=["CONVÊNIO","","","VALOR BRUTO","IRRF","LÍQUIDO"];
+ const linhas:Linha[]=[h,["EMPRESA A",101,"01/11/2026",100,5,95],["EMPRESA B",102,"02/11/2026",200,10,190]];
+ const resultado=identificarMapasFaturamento([linhas],false,[0])[0];
+ expect(resultado.erro).toBe("");
+ expect(resultado.notas.map(n=>[n.doc,dataISO(n.data)])).toEqual([["101","2026-11-01"],["102","2026-11-02"]]);
+ const ambiguo=linhas.map((r,i)=>[...r,...(i===0?[""]:[i===1?"03/11/2026":"04/11/2026"])]);
+ expect(identificarMapasFaturamento([ambiguo],false,[0])).toEqual([]);
+});
+
+it("permite resolver somente a coluna pendente e mantém IRPJ separado do IRRF",()=>{
+ const linhas:Linha[]=[
+  ["LEI 10.833","NOTA","VALOR","IR\\F","PIS","COFINS","IR\\OP","CSLL","ISS","TAXA","LÍQUIDO","PAGAMENTO"],
+  ["CLIENTE EXEMPLO",123,100,1,0,0,2,0,0,0,97,"01/11/2026"],
+ ];
+ const antes=identificarMapasFaturamento([linhas],false,[0])[0];
+ expect(antes.erro).toContain("colunas sem identificação");
+ expect(antes.pendencias?.map(p=>[p.coluna,p.titulo])).toEqual([[6,"IR\\OP"]]);
+ const depois=identificarMapasFaturamento([linhas],false,[0],{1:[{coluna:6,destino:"irpj"}]})[0];
+ expect(depois.erro).toBe("");
+ expect(depois.notas[0].valores).toMatchObject({irf:100,irpj:200,liquido:9700});
+ expect(converterGrupoFaturamento({id:"1",rotulo:"exemplo",notas:depois.notas,receitas:[],abasMapa:1,classificar:false,avisos:[]}).pj.map(l=>l.historico)).toContain("VALOR I.R.P.J. À REC-ÓRG. PÚBLICO. NF 123 DO CONVÊNIO CLIENTE EXEMPLO REFERENTE SERVIÇOS PRESTADOS.");
+ const indevido=identificarMapasFaturamento([linhas],false,[0],{1:[{coluna:6,destino:"irf"}]})[0];
+ expect(indevido.erro).toContain("já está em uso");
+});

@@ -43,7 +43,7 @@ export const mapaAliases:Record<CampoMapa,string[]>={
  irf:["IRF","IRRF","IRRFRETIDO","VALORIRRF"],pis:["PIS","PISRETIDO","VALORPIS"],cofins:["COFINS","COFINSRETIDO","VALORCOFINS"],irpj:["IRPJ","IRPJRETIDO","VALORIRPJ"],csll:["CSLL","CSLLRETIDA","CSLLRETIDO","VALORCSLL"],iss:["ISS","ISSQN","ISSTX","ISSRETIDO","ISSQNRETIDO","VALORISS"],inss:["INSS","INSSRETIDO","RETENCAOINSS","VALORINSS"],taxas:["TAXAS","TAXA"],juros:["JUROS","VALORJUROS","JUROSRECEBIDOS"],
  guiaIss:["GUIAISSAPAGAR","GUIAISSAPAG","ISSAPAGAR"],liquido:["LIQREC","LIQUIDORECEBIDO","LIQUIDO","VALORLIQUIDO","VRLIQUIDO","VLLIQUIDO","VALORLIQUIDODANF"],lei:["LEI","LEI10833","TOTALLEI10833","TOTALPCC"]
 };
-export const receitaAliases:Record<CampoReceita,string[]>={debito:["DEB","DEBITO"],credito:["CRED","CREDITO"],valor:["VALOR","VPAGO","VRPAGO","VALORPAGO"],data:["DIA","DATA","DATACREDITO"],historico:["COMPLEMENTOHISTORICO","HISTORICO","CONVENIO","CONVENIOS","NOMECONVENIO","NOMEDOCONVENIO"],doc:["DOC","NF","NOTAFISCAL"]};
+export const receitaAliases:Record<CampoReceita,string[]>={debito:["DEB","DEBITO"],credito:["CRED","CREDITO"],valor:["VALOR","VPAGO","VRPAGO","VALORPAGO"],data:["DIA","DATA","DATACREDITO"],historico:["COMPLEMENTOHISTORICO","COMPLEMENTODOHISTORICO","HISTORICO","CONVENIO","CONVENIOS","NOMECONVENIO","NOMEDOCONVENIO"],doc:["DOC","NF","NOTAFISCAL"]};
 function mapear<T extends string>(linhas:Linha[],i:number,altura:number,aliases:Record<T,string[]>):Mapa<T>|null{
  const m:Mapa<T>={};const trecho=linhas.slice(i,i+altura);
  const largura=Math.max(0,...trecho.map(r=>r.length));
@@ -59,11 +59,46 @@ function mapear<T extends string>(linhas:Linha[],i:number,altura:number,aliases:
 }
 type CabMapa={inicio:number;fim:number;mapa:Mapa<CampoMapa>;legado?:boolean};
 type CabReceita={inicio:number;fim:number;mapa:Mapa<CampoReceita>;legado:boolean};
+// Preenche apenas títulos vazios quando os próprios registros apontam uma única coluna possível.
+function completarTitulosMapa(linhas:Linha[], fim:number, original:Mapa<CampoMapa>):Mapa<CampoMapa>{
+ const m={...original};
+ if(m.nome===undefined||m.liquido===undefined||!naturezas.some(k=>k!=="liquido"&&k!=="juros"&&k!=="taxas"&&m[k]!==undefined))return m;
+ const amostras=linhas.slice(fim+1,fim+31).filter(r=>typeof r[m.nome!]==="string"&&!!texto(r[m.nome!])&&!/^(TOTAL|SUBTOTAL)/.test(normal(r[m.nome!]))&&!vazio(r[m.liquido!]));
+ if(amostras.length<2)return m;
+ const largura=Math.max(linhas[fim]?.length??0,...amostras.map(r=>r.length));
+ const candidatas=()=>Array.from({length:largura},(_,c)=>c).filter(c=>vazio(linhas[fim]?.[c])&&!Object.values(m).includes(c));
+ if(m.data===undefined){
+  const datas=candidatas().filter(c=>{
+   const valores=amostras.map(r=>r[c]).filter(v=>!vazio(v));
+   if(valores.length<2)return false;
+   const convertidos=valores.map(v=>{try{return dataDoMapa(v,{aba:0,linha:0},false);}catch{return 0;}});
+   return convertidos.every(n=>n>=36526&&n<=73415)&&new Set(convertidos).size>=2;
+  });
+  if(datas.length===1)m.data=datas[0];
+ }
+ if(m.doc===undefined){
+  const docs=candidatas().filter(c=>{
+   const valores=amostras.map(r=>r[c]).filter(v=>!vazio(v));
+   return valores.length>=2&&valores.every(v=>docValido(texto(v).toUpperCase().replace(/\\/g,"/")));
+  });
+  if(docs.length===1)m.doc=docs[0];
+ }
+ return m;
+}
 function detectarMapa(linhas:Linha[],inicio=0,soInicio=false):CabMapa|null{
  for(let i=inicio;i<linhas.length&&(!soInicio||i===inicio);i++)for(const altura of [1,2,3]){
   if(i+altura>linhas.length)continue;
   if(altura>1&&linhas.slice(i,i+altura).some(r=>r.filter(v=>typeof v==="number"||v instanceof Date).length>1))continue;
-  const m=mapear(linhas,i,altura,mapaAliases);if(!m||m.liquido===undefined)continue;
+  let m=mapear(linhas,i,altura,mapaAliases);
+  // Alguns mapas de retenção trazem “LEI” sobre a coluna de nomes e omitem os títulos da NF e da data.
+  if(altura===1){
+   const r=linhas[i], h=Array.from({length:12},(_,c)=>normal(r[c]));
+   if(h[0]==="LEI"&&h[1]===""&&h[2]==="APRES"&&h[3]==="IRF"&&h[4]==="PIS"&&h[5]==="COFINS"&&h[6]==="TAXAS"&&h[7]==="CSLL"&&h[8]==="ISSTX"&&h[9]==="LIQREC"&&h[10]==="")
+    m={nome:0,doc:1,bruto:2,irf:3,pis:4,cofins:5,taxas:6,csll:7,iss:8,liquido:9,data:10};
+   if(h[0]==="LEI10833"&&h[1]==="NOTA"&&h[2]==="VALOR"&&h[3]==="IRF"&&h[4]==="PIS"&&h[5]==="COFINS"&&h[6]==="IROP"&&h[7]==="CSLL"&&h[8]==="ISS"&&h[9]==="TAXA"&&h[10]==="LIQUIDO"&&h[11]==="PAGAMENTO")
+    m={nome:0,doc:1,bruto:2,irf:3,pis:4,cofins:5,csll:7,iss:8,taxas:9,liquido:10,data:11};
+  }
+  if(!m||m.liquido===undefined)continue;
   if(m.nome===undefined&&altura===1&&vazio(linhas[i][0])){
    // Mapa com o título de convênio em branco e todas as demais colunas identificadas.
    const ordem:CampoMapa[]=["doc","data","bruto","irf","pis","cofins","irpj","csll","iss","liquido"];
@@ -73,6 +108,7 @@ function detectarMapa(linhas:Linha[],inicio=0,soInicio=false):CabMapa|null{
   const r=linhas[i];
   const legado=altura===1&&m.nome===0&&m.irf===3&&m.pis===4&&m.cofins===5&&m.irpj===6&&m.csll===7&&m.iss===8&&m.taxas===9&&m.liquido===10&&[1,2,11].every(c=>vazio(r[c]));
   if(legado){m.doc=1;m.bruto=2;m.data=11;}
+  if(altura===1)m=completarTitulosMapa(linhas,i,m);
   if(m.doc===undefined||m.data===undefined)continue;
   if(new Set(Object.values(m)).size!==Object.values(m).length)continue;
   return {inicio:i,fim:i+altura-1,mapa:m,legado};
@@ -82,7 +118,11 @@ function detectarMapa(linhas:Linha[],inicio=0,soInicio=false):CabMapa|null{
 function conta(v:Celula):boolean{return /^\d+$/.test(texto(v))&&Number(v)>0&&Number.isSafeInteger(Number(v));}
 function detectarReceita(linhas:Linha[]):CabReceita|null{
  for(let i=0;i<linhas.length;i++){
-  const m=mapear(linhas,i,1,receitaAliases);
+  let m=mapear(linhas,i,1,receitaAliases);
+  const h=Array.from({length:5},(_,c)=>normal(linhas[i][c]));
+  // Neste formato os títulos das contas são incompletos ou deslocados; a saída não usa as contas de origem.
+  if((h[0]===""&&h[1]==="CRED"||h[0]==="DOC"&&h[1]==="DEB")&&h[2]==="VALOR"&&h[3]==="DIA"&&["COMPLEMENTOHISTORICO","COMPLEMENTODOHISTORICO"].includes(h[4]))
+   m={debito:0,credito:1,valor:2,data:3,historico:4};
   if(m&&m.debito!==undefined&&m.credito!==undefined&&m.valor!==undefined){
    const legado=m.doc===undefined;
    // Tabelas com títulos parciais só aceitam a posição omitida quando o restante do esquema coincide.
@@ -113,22 +153,34 @@ function dataDoMapa(v:Celula,o:Origem,base1904:boolean):number{
  }
  return dataSerial(v,o,base1904);
 }
-function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean,linhaInicial:number,manual?:MapeamentoManual):NotaNormalizada[]{
+function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean,linhaInicial:number,manual?:MapeamentoManual, ajustes?:AjusteColunaMapa[]):NotaNormalizada[]{
  const notas:NotaNormalizada[]=[];let b=cab;const acumulados=new Map<CampoMapa,number>();let n=0;
+ const aplicarAjustes=(mapa:Mapa<CampoMapa>):Mapa<CampoMapa>=>{
+  const resultado={...mapa};
+  for(const ajuste of ajustes??[]){
+   if(ajuste.destino==="ignorar")continue;
+   if(resultado[ajuste.destino]!==undefined||Object.values(resultado).includes(ajuste.coluna))throw new Error("Não foi possível associar a coluna: o campo já está em uso.");
+   resultado[ajuste.destino]=ajuste.coluna;
+  }
+  return resultado;
+ };
+ if(ajustes?.length)b={...cab,mapa:aplicarAjustes(cab.mapa)};
  const pendentes=new Set<number>();
  const reset=()=>{acumulados.clear();n=0;};
  for(let i=b.fim+1;i<linhas.length;i++){
   const r=linhas[i],o={aba,linha:i+1+linhaInicial};
   const repetido=detectarMapa(linhas,i,true);
   if(repetido&&(!manual||["nome","doc","data","liquido"].every(k=>repetido.mapa[k as CampoMapa]===b.mapa[k as CampoMapa]))){
-   if(!manual)b=repetido;
+   if(ajustes?.length && (Object.keys(cab.mapa) as CampoMapa[]).some(k=>repetido.mapa[k]!==cab.mapa[k]))throw falha(o,"o cabeçalho mudou após a revisão das colunas; separe as tabelas para conferir.");
+   if(ajustes?.some(a=>normal(linhas[repetido.fim]?.[a.coluna])!==normal(linhas[cab.fim]?.[a.coluna])))throw falha(o,"o título de uma coluna revisada mudou; separe as tabelas para conferir.");
+   if(!manual)b={...repetido,mapa:aplicarAjustes(repetido.mapa)};
    i=repetido.fim;reset();continue;
   }
   const m=b.mapa,cel=(k:CampoMapa):Celula=>m[k]===undefined?undefined:r[m[k]!];
   const nome=texto(cel("nome")),docOriginal=texto(cel("doc")).toUpperCase();
-  const doc=docOriginal==="-"?"":docOriginal;
+  const doc=docOriginal==="-"?"":docOriginal.replace(/\\/g,"/");
   const semId=!doc&&vazio(cel("data"));
-  if(semId&&/^(VALORGERAL|TOTAL|TOTALGERAL|SUBTOTAL)$/.test(normal(nome))){reset();continue;}
+  if(!doc&&/^(VALORGERAL|TOTAL|SUBTOTAL)/.test(normal(nome))){reset();continue;}
   const preenchidas=Array.from(r.entries()).filter(([,v])=>!vazio(v));
   if(!preenchidas.length)continue;
   if(normal(cel("doc"))==="NF"&&mapaAliases.liquido.includes(normal(cel("liquido")))&&
@@ -143,7 +195,7 @@ function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean,linhaIni
   if(doc&&!docValido(doc))throw falha(o,"identificação de NF não reconhecida.");
   const conhecidas=new Set(Object.values(m)),ultima=Math.max(...conhecidas);
   for(const [c,v] of preenchidas){
-   if(conhecidas.has(c)||manual?.ignorarColunas?.includes(c))continue;
+   if(conhecidas.has(c)||manual?.ignorarColunas?.includes(c)||ajustes?.some(a=>a.coluna===c&&a.destino==="ignorar"))continue;
    // A coluna M sem título é auxiliar no modelo legado de posições fixas.
    if(b.legado&&c>ultima&&c===12&&vazio(linhas[b.fim][c]))continue;
    if(temNumero(v,o))pendentes.add(c);
@@ -161,20 +213,33 @@ function lerMapa(linhas:Linha[],cab:CabMapa,aba:number,base1904:boolean,linhaIni
  return notas;
 }
 
-export function identificarMapasFaturamento(abas: Linha[][], base1904: boolean, linhasIniciais: number[]) {
-  return abas.flatMap((linhas, i) => {
+export type AjusteColunaMapa={coluna:number;destino:Natureza|"bruto"|"lei"|"guiaIss"|"ignorar"};
+export type ColunaPendenteMapa={coluna:number;titulo:string;destinos:AjusteColunaMapa["destino"][]};
+type MapaIdentificado={aba:number;notas:NotaNormalizada[];erro:string;pendencias?:ColunaPendenteMapa[]};
+export function identificarMapasFaturamento(abas: Linha[][], base1904: boolean, linhasIniciais: number[], escolhas: Record<number,AjusteColunaMapa[]> = {}):MapaIdentificado[] {
+  return abas.flatMap<MapaIdentificado>((linhas, i) => {
     const cabecalho = detectarMapa(linhas);
     if (!cabecalho || !naturezas.some(c => c !== "liquido" && c !== "juros" && c !== "taxas" && cabecalho.mapa[c] !== undefined)) return [];
     const aba = i + 1;
     try {
-      const notas = lerMapa(linhas, cabecalho, aba, base1904, linhasIniciais[i] ?? 0);
+      let notas:NotaNormalizada[];
+      try { notas = lerMapa(linhas, cabecalho, aba, base1904, linhasIniciais[i] ?? 0); }
+      catch(e){
+        if(!(e instanceof EstruturaDesconhecida)||!escolhas[aba]?.length)throw e;
+        const ajustes=escolhas[aba];
+        if(new Set(ajustes.map(a=>a.coluna)).size!==ajustes.length||ajustes.some(a=>!e.colunasPendentes.includes(a.coluna))||e.colunasPendentes.some(c=>!ajustes.some(a=>a.coluna===c)))throw e;
+        notas=lerMapa(linhas,cabecalho,aba,base1904,linhasIniciais[i]??0,undefined,ajustes);
+      }
       if (!notas.length) return [{ aba, notas, erro: "O mapa está sem registros de faturamento." }];
       return [{ aba, notas, erro: "" }];
     } catch (e) {
       const erro = e instanceof EstruturaDesconhecida
         ? "O mapa tem valores em colunas sem identificação. Confira os títulos dessas colunas no arquivo."
         : e instanceof Error ? e.message : "Não foi possível ler este mapa.";
-      return [{ aba, notas: [], erro }];
+      const campos:AjusteColunaMapa["destino"][]=[...naturezas,"bruto","lei","guiaIss","ignorar"];
+      const destinos=campos.filter(c=>c==="ignorar"||cabecalho.mapa[c]===undefined);
+      const pendencias:ColunaPendenteMapa[]=e instanceof EstruturaDesconhecida?e.colunasPendentes.map(coluna=>({coluna,titulo:texto(linhas[cabecalho.fim]?.[coluna]),destinos})):[];
+      return [{ aba, notas: [], erro, pendencias }];
     }
   });
 }
@@ -192,8 +257,10 @@ function lerReceita(linhas:Linha[],cab:CabReceita,aba:number,base1904:boolean,li
  const registros:ReceitaNormalizada[]=[];let m=cab.mapa;
  for(let i=cab.fim+1;i<linhas.length;i++){
   const r=linhas[i],o={aba,linha:i+1+linhaInicial};
-  const repetido=mapear([r],0,1,receitaAliases);
-  if(repetido&&repetido.debito!==undefined&&repetido.credito!==undefined&&repetido.valor!==undefined){if(repetido.data!==undefined&&repetido.historico!==undefined)m=repetido;continue;}
+  const repetido=detectarReceita([r]);
+  if(repetido){m=repetido.mapa;continue;}
+  const parcial=mapear([r],0,1,receitaAliases);
+  if(parcial&&parcial.debito!==undefined&&parcial.credito!==undefined&&parcial.valor!==undefined)continue;
   const cel=(k:CampoReceita)=>m[k]===undefined?undefined:r[m[k]!];
   const d=cel("debito"),c=cel("credito"),v=cel("valor");
   if(r.every(vazio))continue;

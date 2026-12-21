@@ -98,3 +98,19 @@ it("oferece somente Receita e Mapa",()=>{
   expect(screen.getByRole("radio", {name:"Mapa"})).toBeInTheDocument();
   expect(screen.queryByRole("radio", {name:"Receita + Mapa"})).toBeNull();
 });
+
+it("pede apenas o destino da coluna com valores não identificados antes de liberar o download", async () => {
+  anexar({ RETENCOES: [
+    ["LEI 10.833", "NOTA", "VALOR", "IR\\F", "PIS", "COFINS", "IR\\OP", "CSLL", "ISS", "TAXA", "LÍQUIDO", "PAGAMENTO"],
+    ["CONVÊNIO FICTÍCIO", 123, 100, 1, 0, 0, 2, 0, 0, 0, 97, "01/11/2026"],
+  ] });
+  expect(await screen.findByText("Confira somente estas colunas")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Baixar importação" })).toBeNull();
+  const confirmar = screen.getByRole("button", { name: "Confirmar e organizar" });
+  expect(confirmar).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/coluna G/i), { target: { value: "irpj" } });
+  expect(confirmar).toBeEnabled();
+  fireEvent.click(confirmar);
+  expect(await screen.findByText("Organização concluída")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Baixar importação" })).toBeEnabled();
+});
