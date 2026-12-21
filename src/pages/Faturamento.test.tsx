@@ -20,13 +20,14 @@ const mapa: Linha[] = [
   ["TOTAL", null, 100, 0, 0, 0, 0, 0, 5, 0, 95],
 ];
 
-function anexar(abas: Record<string, Linha[]>) {
+function anexar(abas: Record<string, Linha[]>, formato: "xlsx" | "xls" | "ods" = "xlsx", modo: "Receita" | "Mapa" = "Mapa") {
   const livro = XLSX.utils.book_new();
   for (const [nome, linhas] of Object.entries(abas)) {
-    XLSX.utils.book_append_sheet(livro, XLSX.utils.aoa_to_sheet(linhas), nome);
+    XLSX.utils.book_append_sheet(livro, XLSX.utils.aoa_to_sheet(linhas, { cellDates: true }), nome);
   }
-  const arquivo = new NodeFile([XLSX.write(livro, { type: "buffer", bookType: "xlsx" })], "faturamento.xlsx");
+  const arquivo = new NodeFile([XLSX.write(livro, { type: "buffer", bookType: formato })], `faturamento.${formato}`);
   render(<Faturamento />);
+  if (modo === "Receita") fireEvent.click(screen.getByRole("radio", { name: "Receita" }));
   const campo = screen.getByLabelText(/planilha de faturamento/i);
   expect(campo).toBeEnabled();
   fireEvent.change(campo, { target: { files: [arquivo] } });
@@ -67,6 +68,39 @@ it("ignora a primeira aba de movimento e converte automaticamente o mapa com NF 
     cleanup();
     click.mockRestore();
     vi.unstubAllGlobals();
+  }
+});
+
+it.each(["ods", "xlsx", "xls"] as const)("mantém as datas originais do mapa e da receita em %s", async formato => {
+  const datas = [new Date("2026-11-03T00:00:00Z"), new Date("2027-01-01T00:00:00Z")];
+  for (const modo of ["Mapa", "Receita"] as const) {
+    const cabecalho = modo === "Mapa"
+      ? ["CONVÊNIO", "NF", "DATA", "VALOR BRUTO", "IRRF", "LÍQUIDO"]
+      : ["DÉB.", "CRÉD.", "VALOR", "DIA", "HISTÓRICO"];
+    const linhas = datas.map((data, indice): Linha => {
+      // XLS e XLSX guardam datas como números de série; ODS guarda datas explícitas.
+      const valorData = formato === "ods" ? data : (data.getTime() - Date.UTC(1899, 11, 30)) / 86400000;
+      return modo === "Mapa" ? ["CLIENTE FICTÍCIO", indice + 1, valorData, 100, 5, 95]
+        : [42, 231, 100, valorData, `CLIENTE FICTÍCIO NF ${indice + 1}`];
+    });
+    const createObjectURL = vi.fn((_blob: NodeBlob) => "blob:faturamento-data");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL: vi.fn() });
+    vi.stubGlobal("Blob", NodeBlob);
+    try {
+      anexar({ MOVIMENTOS: [cabecalho, ...linhas] }, formato, modo);
+      fireEvent.click(await screen.findByRole("button", { name: "Baixar importação" }));
+      await screen.findByText(/Importação baixada/);
+      const arquivo = new ExcelJS.Workbook();
+      const bytes = Buffer.from(await createObjectURL.mock.calls[0][0].arrayBuffer());
+      await arquivo.xlsx.load(bytes as unknown as Parameters<typeof arquivo.xlsx.load>[0]);
+      const aba = arquivo.getWorksheet("Planilha1")!;
+      const encontradas = new Set<string>();
+      aba.eachRow((linha, numero) => { if (numero > 1 && linha.getCell(1).value instanceof Date) encontradas.add((linha.getCell(1).value as Date).toISOString().slice(0, 10)); });
+      expect([...encontradas]).toEqual(["2026-11-03", "2027-01-01"]);
+    } finally {
+      cleanup(); click.mockRestore(); vi.unstubAllGlobals();
+    }
   }
 });
 
