@@ -88,7 +88,8 @@ export default function Faturamento() {
       bytes = new Uint8Array(await arquivo.arrayBuffer());
       if (atual !== versao.current) return;
       const livro = XLSX.read(bytes, {
-        type: "array", cellDates: false, cellFormula: false, cellHTML: false, cellNF: false, cellText: false,
+        // Em ODS, ler datas como números pode deslocá-las conforme o fuso horário do navegador.
+        type: "array", cellDates: /\.ods$/i.test(arquivo.name), cellFormula: false, cellHTML: false, cellNF: false, cellText: false,
       });
       const nomes = livro.SheetNames;
       const linhasIniciais = nomes.map(nome => {
