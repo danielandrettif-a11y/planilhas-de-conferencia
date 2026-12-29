@@ -20,8 +20,8 @@ function cabecalho(r:Linha):Mapa|null{
  const m={} as Mapa;
  for(const k of Object.keys(aliases) as Campo[]){
   const indices=r.flatMap((v,i)=>(aliases[k] as readonly string[]).includes(norm(v))?[i]:[]);
-  if(indices.length!==1)return null;
-  m[k]=indices[0];
+  if(indices.length>1||(!indices.length&&k!=="tipo"&&k!=="observacao"))return null;
+  m[k]=indices[0]??-1;
  }
  return m;
 }
@@ -87,7 +87,7 @@ export function analisarRecebimentos(abas:Linha[][],base1904=false):ResultadoRec
    const data=serial(cel("data"),aba,linha,base1904),tipo=txt(cel("tipo")),observacao=txt(cel("observacao")),alertas:string[]=[];
    if(!identificado)alertas.push("Banco sugerido pelo grupo; confirme.");
    if(grupo&&identificado&&grupo!==identificado)alertas.push("Banco da linha diferente do grupo; confirme.");
-   if(v.liquido+v.juros-v.desconto!==v.baixado)alertas.push("Divergência: líquido + juros - desconto não corresponde à baixa.");
+   if(v.liquido+v.juros-v.desconto!==v.baixado){const dif=v.liquido+v.juros-v.desconto-v.baixado;alertas.push("Divergência de "+(Math.abs(dif)/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})+": líquido + juros - desconto é "+(dif>0?"maior":"menor")+" que a baixa. Valores originais preservados; confira.");}
    if(v.baixado<v.juros||valores.some(k=>v[k]<0))alertas.push("Valor negativo ou juros superiores à baixa; tratamento manual necessário.");
    if(!tipo||!norm(tipo).includes("PAGAMENTOTOTAL"))alertas.push("Tipo de baixa ausente ou diferente de pagamento total.");
    if(observacao)alertas.push("Observação do título: revisar manualmente.");
@@ -118,7 +118,7 @@ export function alertasRecebimento(r:Recebimento,competencia:string):string[]{
  const destino=dataImportacao(r.data,competencia);
  return [...r.avisos,...(destino!==r.data?["Data ajustada para o primeiro dia da competência (último dia do mês anterior)."]:mesData(r.data)!==competencia?["Data de baixa fora da competência selecionada."]:[])];
 }
-export function bloqueado(r:Recebimento):boolean{return r.liquido+r.juros-r.desconto!==r.baixado||r.baixado<r.juros||valores.some(k=>r[k]<0);}
+export function bloqueado(r:Recebimento):boolean{return Math.abs(r.liquido+r.juros-r.desconto-r.baixado)>1||r.baixado<r.juros||valores.some(k=>r[k]<0);}
 export const ordemBancos:readonly Banco[]=["bradesco","sicoob","brasil"];
 /** Mantém a ordem de origem dentro de cada banco, sem modificar os registros. */
 export function agruparRecebimentosPorBanco(registros:Recebimento[]):Recebimento[]{

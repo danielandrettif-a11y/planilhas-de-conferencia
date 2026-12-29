@@ -46,3 +46,15 @@ it("agrupa bancos em blocos contínuos mantendo os lançamentos de cada título 
  expect(l.every(x=>x.debito===null&&x.credito===null)).toBe(true);
  expect(r.registros.map(x=>x.titulo)).toEqual(["1","2","3","4","5"]);
 });
+
+it("aceita colunas opcionais ausentes e sinaliza diferença de um centavo sem alterar valores",()=>{
+ const cab=h.slice(0,13);
+ const linha=["1","X","CLIENTE FICTICIO",null,null,"01/11/2026",100,100,100.99,1,0,"BOLETO","SICOOB"];
+ const r=analisarRecebimentos([[cab,linha]]);
+ expect(r.registros).toHaveLength(1);expect(r.registros[0].tipo).toBe("");expect(r.registros[0].observacao).toBe("");
+ expect(bloqueado(r.registros[0])).toBe(false);expect(r.registros[0].avisos.join(" ")).toContain("R$");
+ expect(gerarLancamentosRecebimentos(r.registros,"2026-11").map(x=>x.valor)).toEqual([99.99,1]);
+ const maior=analisarRecebimentos([[cab,[...linha.slice(0,8),100.98,...linha.slice(9)]]]);
+ expect(bloqueado(maior.registros[0])).toBe(true);
+ expect(()=>gerarLancamentosRecebimentos(maior.registros,"2026-11")).toThrow();
+});
